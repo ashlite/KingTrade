@@ -3,6 +3,12 @@
 		{
 			"version": "Unreleased",
 			"date": null,
+			"title": "",
+			"changes": []
+		},
+		{
+			"version": "1.5.1",
+			"date": "2026-12-23",
 			"title": "Rilis v1.5.1: input guardrail Max Posisi Terbuka (maxConcurrentPositions).",
 			"changes": [
 				{

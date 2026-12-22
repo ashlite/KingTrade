@@ -6,6 +6,14 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-23
+
+Rilis v1.5.1: input guardrail Max Posisi Terbuka (maxConcurrentPositions).
+
+### Diperbaiki
+
+- Tambahkan input guardrail Max Posisi Terbuka (jumlah / maxConcurrentPositions, 1–50) di tab Model & Guardrails agar batas posisi terbuka simultan dapat diatur langsung dari UI.
+
 ## [1.5.0] - 2026-12-23
 
 Rilis v1.5.0: discovery otomatis berkala, Whale Scrapper 100 wallet + webhook trading, dan penataan ulang tab AI Agent.
