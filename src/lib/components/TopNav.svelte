@@ -10,18 +10,23 @@
 		History,
 		Users,
 		LogOut,
-		ChevronDown
+		ChevronDown,
+		Cloud,
+		CloudOff,
+		LoaderCircle
 	} from '@lucide/svelte';
 	import { page } from '$app/state';
 	import { store } from '#lib/store.svelte.ts';
 	import { agentStore } from '#lib/agent/store.svelte.ts';
 	import { authStore } from '#lib/auth.svelte.ts';
+	import { cloudSyncInfo } from '#lib/cloudState.svelte.ts';
 	import { APP_VERSION } from '#lib/changelog.ts';
 	import { openChangelog } from '#lib/changelog.svelte.ts';
-	import { formatUsdc, shortenAddress } from '#lib/market.ts';
+	import { formatTimeAgo, formatUsdc, shortenAddress } from '#lib/market.ts';
 
 	let refreshing = $state(false);
 	let userMenuOpen = $state(false);
+	let syncingNow = $state(false);
 
 	let userInitial = $derived(
 		(authStore.user?.displayName || authStore.user?.email || 'U').slice(0, 1).toUpperCase()
@@ -39,10 +44,44 @@
 			: 0
 	);
 
+	let syncEntries = $derived([cloudSyncInfo.trading, cloudSyncInfo.agent]);
+	let syncBusy = $derived(
+		syncEntries.some((entry) => entry.status === 'saving' || entry.status === 'syncing')
+	);
+	let syncError = $derived(syncEntries.some((entry) => entry.status === 'error'));
+	let syncErrorDetail = $derived(
+		cloudSyncInfo.trading.error ?? cloudSyncInfo.agent.error ?? null
+	);
+	let syncLabel = $derived.by(() => {
+		if (syncingNow) return 'Menyinkronkan cloud...';
+		if (syncEntries.some((entry) => entry.status === 'saving')) return 'Menyimpan ke cloud...';
+		if (syncEntries.some((entry) => entry.status === 'syncing')) return 'Memuat data cloud...';
+		if (syncError) return 'Gagal sinkron — data aman di lokal';
+		const stamps = syncEntries
+			.map((entry) => entry.lastSyncedAt)
+			.filter((value): value is number => typeof value === 'number');
+		if (stamps.length > 0) {
+			return `Tersinkron ke cloud · ${formatTimeAgo(Math.max(...stamps))}`;
+		}
+		if (syncEntries.some((entry) => entry.status === 'synced')) return 'Tersinkron ke cloud';
+		if (syncEntries.some((entry) => entry.status === 'idle')) return 'Sinkron cloud siap';
+		return 'Menghubungkan cloud...';
+	});
+
 	async function handleRefresh() {
 		refreshing = true;
 		await store.syncPricesFromApi(true);
 		setTimeout(() => (refreshing = false), 500);
+	}
+
+	async function handleCloudSync() {
+		if (syncingNow) return;
+		syncingNow = true;
+		try {
+			await Promise.all([store.syncCloudNow(), agentStore.syncCloudNow()]);
+		} finally {
+			setTimeout(() => (syncingNow = false), 400);
+		}
 	}
 </script>
 
@@ -268,6 +307,34 @@
 								Aktif
 							</span>
 						</div>
+					</div>
+
+					<div class="flex items-center justify-between gap-2 border-b border-slate-800/80 px-3.5 py-2.5">
+						<div
+							class="flex min-w-0 items-center gap-1.5 text-[10px] {syncError
+								? 'text-amber-300'
+								: 'text-slate-400'}"
+							title={syncErrorDetail ?? syncLabel}
+						>
+							{#if syncingNow || syncBusy}
+								<LoaderCircle class="h-3.5 w-3.5 shrink-0 animate-spin text-purple-300" />
+							{:else if syncError}
+								<CloudOff class="h-3.5 w-3.5 shrink-0 text-amber-400" />
+							{:else}
+								<Cloud class="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+							{/if}
+							<span class="truncate">{syncLabel}</span>
+						</div>
+						<button
+							type="button"
+							onclick={handleCloudSync}
+							disabled={syncingNow}
+							title="Sinkronkan data ke cloud sekarang"
+							aria-label="Sinkronkan data ke cloud sekarang"
+							class="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border border-slate-800 bg-[#080d14] text-slate-400 transition hover:border-purple-500/45 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+						>
+							<RefreshCw class="h-3 w-3 {syncingNow ? 'animate-spin' : ''}" />
+						</button>
 					</div>
 
 					<div class="space-y-2.5 border-b border-slate-800/80 p-3.5">
