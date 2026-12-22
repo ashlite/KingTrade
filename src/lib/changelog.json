@@ -3,8 +3,25 @@
 		{
 			"version": "Unreleased",
 			"date": null,
-			"title": "",
-			"changes": []
+			"title": "Rilis v1.2.0: katalog model OpenRouter terbaru dengan cache berkala, dropdown model yang bisa dicari, dan preset dinamis.",
+			"changes": [
+				{
+					"type": "added",
+					"text": "Dropdown Model Utama & Fallback di halaman AI Agent kini mendukung pencarian (nama, provider, ID model), menampilkan harga prompt/completion per 1M token dan panjang konteks, navigasi keyboard, serta penanda bila model tidak ada lagi di katalog."
+				},
+				{
+					"type": "changed",
+					"text": "Katalog model OpenRouter kini diambil penuh dari GET https://openrouter.ai/api/v1/models (tidak lagi dipotong 80 model), diurutkan dari model terbaru, dengan cache 30 menit, tombol Refresh katalog (?refresh=1), penyajian cache live terakhir saat refresh gagal, dan daftar fallback yang diperbarui ke model terkini."
+				},
+				{
+					"type": "changed",
+					"text": "Preset model hemat/seimbang/pro kini dibangun dinamis dari katalog yang tersedia; ID model lama yang sudah tidak ada di OpenRouter (gemini-2.5, gpt-4o, o3-mini, claude-3.x, deepseek-r1) diganti otomatis dengan model terkini yang valid saat preset/katalog dimuat."
+				},
+				{
+					"type": "fixed",
+					"text": "Harga model variabel/negatif dari OpenRouter (mis. router otomatis) ditandai pricingUnknown sehingga tidak merusak estimasi biaya dan tidak dipilih otomatis oleh preset."
+				}
+			]
 		},
 		{
 			"version": "1.1.2",

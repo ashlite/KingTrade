@@ -6,6 +6,21 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ## [Unreleased]
 
+Rilis v1.2.0: katalog model OpenRouter terbaru dengan cache berkala, dropdown model yang bisa dicari, dan preset dinamis.
+
+### Ditambahkan
+
+- Dropdown Model Utama & Fallback di halaman AI Agent kini mendukung pencarian (nama, provider, ID model), menampilkan harga prompt/completion per 1M token dan panjang konteks, navigasi keyboard, serta penanda bila model tidak ada lagi di katalog.
+
+### Diubah
+
+- Katalog model OpenRouter kini diambil penuh dari GET https://openrouter.ai/api/v1/models (tidak lagi dipotong 80 model), diurutkan dari model terbaru, dengan cache 30 menit, tombol Refresh katalog (?refresh=1), penyajian cache live terakhir saat refresh gagal, dan daftar fallback yang diperbarui ke model terkini.
+- Preset model hemat/seimbang/pro kini dibangun dinamis dari katalog yang tersedia; ID model lama yang sudah tidak ada di OpenRouter (gemini-2.5, gpt-4o, o3-mini, claude-3.x, deepseek-r1) diganti otomatis dengan model terkini yang valid saat preset/katalog dimuat.
+
+### Diperbaiki
+
+- Harga model variabel/negatif dari OpenRouter (mis. router otomatis) ditandai pricingUnknown sehingga tidak merusak estimasi biaya dan tidak dipilih otomatis oleh preset.
+
 ## [1.1.2] - 2026-12-23
 
 Rilis v1.1.2: perbaikan gerbang login, logout, grafik candlestick, dan favicon logo King Trade.

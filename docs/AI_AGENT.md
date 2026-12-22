@@ -121,24 +121,28 @@ flowchart TD
 
 ## 5. Integrasi OpenRouter & Pemilihan Model per Modul
 
-Semua panggilan LLM diarahkan ke `POST https://openrouter.ai/api/v1/chat/completions` dengan `OPENROUTER_API_KEY` di server. Daftar model aktif & harga token ditarik via `GET /api/agent/models` (cache 1 jam).
+Semua panggilan LLM diarahkan ke `POST https://openrouter.ai/api/v1/chat/completions` dengan `OPENROUTER_API_KEY` di server. Daftar model aktif & harga token ditarik **penuh** dari `GET https://openrouter.ai/api/v1/models` melalui `GET /api/agent/models`, diurutkan dari model terbaru, dengan cache in-memory **30 menit** (bisa dipaksa segar via `?refresh=1`). Jika OpenRouter gagal dihubungi, server memakai katalog live terakhir yang tersimpan di cache; bila belum ada cache sama sekali, dipakai daftar fallback lokal (`FALLBACK_OPENROUTER_MODELS`, berisi model terkini). Model dengan harga negatif/variabel ditandai `pricingUnknown` dan tidak dipilih otomatis oleh preset.
+
+Pada dropdown **Model Utama** dan **Fallback** (komponen `ModelSelect.svelte`), pengguna dapat mencari model berdasarkan nama, provider, atau ID; setiap item menampilkan harga prompt/completion per 1M token dan panjang konteks. Preset `hemat`, `seimbang`, dan `pro` dibangun dinamis dari katalog yang tersedia oleh `buildRoutingPreset(preset, models)`: model preferensi dipakai lebih dulu, lalu diganti otomatis berdasarkan harga (hemat/seimbang) atau kebaruan (pro) bila ID preferensi tidak ada di katalog.
 
 ### Contoh `ModelRoutingConfig` (10 Modul AI)
+
+> Contoh berikut adalah hasil preset `seimbang` dengan katalog saat ini; nilai aktual dihitung ulang dari katalog live ketika preset diterapkan atau katalog dimuat.
 
 ```json
 {
   "provider": "openrouter",
   "modules": {
-    "opportunity_scanner": { "model": "google/gemini-2.5-flash", "fallback": "openai/gpt-4o-mini", "temperature": 0.25, "maxTokens": 1100 },
-    "smart_money": { "model": "deepseek/deepseek-chat", "fallback": "google/gemini-2.5-flash", "temperature": 0.25, "maxTokens": 900 },
-    "wallet_profiler": { "model": "google/gemini-2.5-flash", "fallback": "openai/gpt-4o-mini", "temperature": 0.2, "maxTokens": 900 },
-    "pnl_auditor": { "model": "openai/gpt-4o-mini", "fallback": "google/gemini-2.5-flash", "temperature": 0.2, "maxTokens": 900 },
-    "token_risk": { "model": "anthropic/claude-3.5-sonnet", "fallback": "google/gemini-2.5-pro", "temperature": 0.1, "maxTokens": 1000 },
-    "technical_analyst": { "model": "deepseek/deepseek-r1", "fallback": "openai/gpt-4o", "temperature": 0.2, "maxTokens": 1200 },
-    "debate_bull": { "model": "openai/gpt-4o", "fallback": "anthropic/claude-3.5-sonnet", "temperature": 0.5, "maxTokens": 800 },
-    "debate_bear": { "model": "anthropic/claude-3.5-sonnet", "fallback": "deepseek/deepseek-r1", "temperature": 0.4, "maxTokens": 800 },
-    "trading_chair": { "model": "anthropic/claude-3.7-sonnet", "fallback": "openai/o3-mini", "temperature": 0.15, "maxTokens": 1400 },
-    "weekly_retrospective": { "model": "anthropic/claude-3.7-sonnet", "fallback": "google/gemini-2.5-pro", "temperature": 0.15, "maxTokens": 2000 }
+    "opportunity_scanner": { "model": "google/gemini-helium", "fallback": "deepseek/deepseek-v4.1-flash-1214", "temperature": 0.25, "maxTokens": 1100 },
+    "smart_money": { "model": "google/gemini-helium", "fallback": "deepseek/deepseek-v4.1-flash-1214", "temperature": 0.25, "maxTokens": 900 },
+    "wallet_profiler": { "model": "google/gemini-helium", "fallback": "deepseek/deepseek-v4.1-flash-1214", "temperature": 0.2, "maxTokens": 900 },
+    "pnl_auditor": { "model": "google/gemini-helium", "fallback": "deepseek/deepseek-v4.1-flash-1214", "temperature": 0.2, "maxTokens": 900 },
+    "token_risk": { "model": "anthropic/claude-sonnet-5.6", "fallback": "google/gemini-helium", "temperature": 0.1, "maxTokens": 1000 },
+    "technical_analyst": { "model": "google/gemini-helium", "fallback": "deepseek/deepseek-v4.1-flash-1214", "temperature": 0.2, "maxTokens": 1200 },
+    "debate_bull": { "model": "google/gemini-helium", "fallback": "deepseek/deepseek-v4.1-flash-1214", "temperature": 0.5, "maxTokens": 800 },
+    "debate_bear": { "model": "google/gemini-helium", "fallback": "deepseek/deepseek-v4.1-flash-1214", "temperature": 0.4, "maxTokens": 800 },
+    "trading_chair": { "model": "anthropic/claude-sonnet-5.6", "fallback": "google/gemini-helium", "temperature": 0.15, "maxTokens": 1400 },
+    "weekly_retrospective": { "model": "anthropic/claude-sonnet-5.6", "fallback": "google/gemini-helium", "temperature": 0.15, "maxTokens": 2000 }
   },
   "automation": {
     "dailyScanEnabled": true,
@@ -186,7 +190,7 @@ Sebelum eksekusi diizinkan, mesin deterministik (non-LLM) wajib memvalidasi:
 
 | Endpoint | Metode | Fungsi |
 | --- | --- | --- |
-| `/api/agent/models` | `GET` | Daftar model & harga token dari OpenRouter (cache 1 jam). |
+| `/api/agent/models` | `GET` | Katalog penuh model & harga token dari OpenRouter (cache 30 menit; `?refresh=1` untuk memaksa pembaruan). |
 | `/api/agent/scan-opportunities` | `POST` | Menjalankan `opportunity_scanner` dan mengembalikan Top 3–5 kandidat peluang harian. |
 | `/api/agent/whales` | `GET` / `POST` / `DELETE` | Mengelola watchlist wallet whale/smart money & melihat sinyal akumulasi terbaru. |
 | `/api/agent/analyze-wallet` | `POST` | Menjalankan `wallet_profiler` + `pnl_auditor` + opsi `token_risk`. |
@@ -235,7 +239,7 @@ Sebelum eksekusi diizinkan, mesin deterministik (non-LLM) wajib memvalidasi:
    - **Tab 2 — Analisa Wallet:** input alamat publik Solana, profil wallet, skor risiko, dan audit PnL.
    - **Tab 3 — Diskusi & Eksekusi AI:** pilih token/sinyal, mode (`Advisory` / `Semi-Auto` / `Auto-Paper`), ruang transkrip debat (Bull vs Bear vs Chair), versi Playbook aktif, checklist guardrails, dan tombol eksekusi.
    - **Tab 4 — Introspeksi Mingguan & Playbook:** tombol **Jalankan Review 7 Hari**, kartu ringkasan performa per sumber sinyal & kalibrasi tiap agen, *diff* usulan revisi (`sebelum → sesudah`), tombol **Setujui Revisi**, dan riwayat versi dengan tombol **Rollback**.
-   - **Tab 5 — Pengaturan Model (OpenRouter) & Guardrails:** pemilihan model utama & fallback untuk **10 modul AI**, preset cepat, jadwal scan & jadwal review mingguan, ambang whale, batas biaya, dan *kill switch*.
+   - **Tab 5 — Pengaturan Model (OpenRouter) & Guardrails:** pemilihan model utama & fallback untuk **10 modul AI** lewat dropdown yang bisa dicari (nama/provider/ID, lengkap dengan harga & konteks), tombol **Refresh katalog** untuk mengambil daftar terbaru dari OpenRouter API, preset cepat dinamis (`hemat`/`seimbang`/`pro`) yang menyesuaikan katalog terkini, jadwal scan & jadwal review mingguan, ambang whale, batas biaya, dan *kill switch*.
 2. **Shortcut di Terminal Utama:**
    - Tombol **Cek Risiko AI** di `TokenHeader.svelte`.
    - Tombol **Minta Diskusi AI** di `TradePanel.svelte`.
