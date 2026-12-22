@@ -3,6 +3,7 @@ import type { RequestHandler } from './$types';
 import { ROUTING_PRESETS } from '#lib/agent/defaults.ts';
 import type { ModuleModelConfig, OpportunityCandidate, PlaybookRule } from '#lib/agent/types.ts';
 import { callOpenRouterChat, extractJsonObject } from '#lib/server/openrouter.ts';
+import { checkAiQuota, getAuthContext, recordAiUsage } from '#lib/server/auth.ts';
 
 interface ScanBody {
 	tokens?: Array<{
@@ -18,7 +19,7 @@ interface ScanBody {
 	minOpportunityScore?: number;
 }
 
-export const POST: RequestHandler = async ({ request, fetch }) => {
+export const POST: RequestHandler = async ({ request, fetch, locals }) => {
 	const body = (await request.json().catch(() => ({}))) as ScanBody;
 	const rawTokens = Array.isArray(body.tokens) ? body.tokens : [];
 	const cfg = body.moduleConfig ?? ROUTING_PRESETS.seimbang.opportunity_scanner;
@@ -41,10 +42,17 @@ export const POST: RequestHandler = async ({ request, fetch }) => {
 		return json({ candidates: [], source: 'simulated', modelUsed: cfg.model });
 	}
 
+	const auth = getAuthContext(locals);
+	const quota = checkAiQuota(auth);
+	if (!quota.ok) {
+		return json({ error: quota.error, code: quota.code }, { status: quota.status });
+	}
+
 	const systemPrompt = `Anda adalah modul opportunity_scanner King Trade untuk ekosistem Solana. Kembalikan JSON valid saja tanpa markdown: {"candidates":[{"symbol":"SOL","score":0-100,"catalyst":"...","riskNote":"..."}]}. Gunakan Bahasa Indonesia singkat dan tajam.${rulesText ? `\nPlaybook aktif:\n${rulesText}` : ''}`;
 	const userPrompt = `Pilih 4 peluang trading terbaik dari data pasar Solana berikut:\n${JSON.stringify(preFiltered)}`;
 
 	const llm = await callOpenRouterChat(fetch, cfg, systemPrompt, userPrompt);
+	await recordAiUsage(auth.uid, llm.ok ? llm.estimatedCostUsd : 0);
 	if (llm.ok) {
 		const parsed = extractJsonObject<{
 			candidates?: Array<{ symbol: string; score: number; catalyst: string; riskNote: string }>;

@@ -12,6 +12,7 @@ import type {
 	PlaybookRule
 } from '#lib/agent/types.ts';
 import { callOpenRouterChat, extractJsonObject } from '#lib/server/openrouter.ts';
+import { checkAiQuota, getAuthContext, recordAiUsage } from '#lib/server/auth.ts';
 
 interface DebateBody {
 	symbol: string;
@@ -34,8 +35,13 @@ interface DebateBody {
 	openPositionsCount?: number;
 }
 
-export const POST: RequestHandler = async ({ request, fetch }) => {
+export const POST: RequestHandler = async ({ request, fetch, locals }) => {
 	const body = (await request.json().catch(() => ({}))) as DebateBody;
+	const auth = getAuthContext(locals);
+	const quota = checkAiQuota(auth);
+	if (!quota.ok) {
+		return json({ error: quota.error, code: quota.code }, { status: quota.status });
+	}
 	const symbol = (body.symbol || 'SOL').toUpperCase();
 	const price = Number(body.price) || 1;
 	const change24h = Number(body.change24h) || 0;
@@ -329,5 +335,6 @@ export const POST: RequestHandler = async ({ request, fetch }) => {
 		source: anyLive ? 'live' : 'simulated'
 	};
 
+	await recordAiUsage(auth.uid, estimatedCostUsd);
 	return json(run);
 };

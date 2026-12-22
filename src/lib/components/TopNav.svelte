@@ -1,13 +1,43 @@
 <script lang="ts">
-	import { Crown, Wallet, Activity, RefreshCw, ShieldCheck, Bot, LineChart, History } from '@lucide/svelte';
+	import {
+		Crown,
+		Wallet,
+		Activity,
+		RefreshCw,
+		ShieldCheck,
+		Bot,
+		LineChart,
+		History,
+		Users,
+		LogOut,
+		ChevronDown
+	} from '@lucide/svelte';
 	import { page } from '$app/state';
 	import { store } from '#lib/store.svelte.ts';
 	import { agentStore } from '#lib/agent/store.svelte.ts';
+	import { authStore } from '#lib/auth.svelte.ts';
 	import { APP_VERSION } from '#lib/changelog.ts';
 	import { openChangelog } from '#lib/changelog.svelte.ts';
 	import { formatUsdc, shortenAddress } from '#lib/market.ts';
 
 	let refreshing = $state(false);
+	let userMenuOpen = $state(false);
+
+	let userInitial = $derived(
+		(authStore.user?.displayName || authStore.user?.email || 'U').slice(0, 1).toUpperCase()
+	);
+	let usage = $derived(authStore.user?.usage ?? null);
+	let limits = $derived(authStore.user?.limits ?? null);
+	let runsPct = $derived(
+		limits && usage && !authStore.isMaster
+			? Math.min(100, Math.round((usage.aiRuns / Math.max(limits.dailyAiRuns, 1)) * 100))
+			: 0
+	);
+	let costPct = $derived(
+		limits && usage && !authStore.isMaster
+			? Math.min(100, Math.round((usage.aiCostUsd / Math.max(limits.dailyAiCostUsd, 0.0001)) * 100))
+			: 0
+	);
 
 	async function handleRefresh() {
 		refreshing = true;
@@ -72,6 +102,17 @@
 					<span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
 				{/if}
 			</a>
+			{#if authStore.isAdmin}
+				<a
+					href="/admin"
+					class="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold transition {page.url.pathname.startsWith('/admin')
+						? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-500/40'
+						: 'text-slate-400 hover:text-slate-200'}"
+				>
+					<Users class="h-3.5 w-3.5" />
+					<span>Admin</span>
+				</a>
+			{/if}
 		</nav>
 
 		<!-- Safe Paper Mode Pill -->
@@ -110,10 +151,10 @@
 			onclick={openChangelog}
 			title="Lihat versi aplikasi & changelog"
 			aria-label="Versi {APP_VERSION} — buka changelog aplikasi"
-			class="flex h-8.5 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-800 bg-[#0d131c] px-2.5 font-mono text-[11px] font-bold text-slate-300 transition hover:border-purple-500/45 hover:text-white"
+			class="flex h-8.5 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-800 bg-[#0d131c] px-2 font-mono text-[11px] font-bold text-slate-300 transition hover:border-purple-500/45 hover:text-white sm:px-2.5"
 		>
 			<History class="h-3.5 w-3.5 text-purple-300" />
-			<span>v{APP_VERSION}</span>
+			<span class="hidden sm:inline">v{APP_VERSION}</span>
 		</button>
 
 		<!-- Live Status Mobile + Refresh -->
@@ -144,5 +185,162 @@
 				<span>Hubungkan Dompet</span>
 			</button>
 		{/if}
+
+		<!-- User Menu -->
+		<div class="relative">
+			<button
+				type="button"
+				onclick={() => (userMenuOpen = !userMenuOpen)}
+				aria-expanded={userMenuOpen}
+				aria-haspopup="menu"
+				title="Menu akun"
+				class="flex h-8.5 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-800 bg-[#0d131c] pr-2 pl-1 text-slate-300 transition hover:border-purple-500/45 hover:text-white"
+			>
+				{#if authStore.user?.photoURL}
+					<img
+						src={authStore.user.photoURL}
+						alt=""
+						class="h-6.5 w-6.5 rounded-md object-cover"
+						referrerpolicy="no-referrer"
+					/>
+				{:else}
+					<span
+						class="solana-gradient-bg flex h-6.5 w-6.5 items-center justify-center rounded-md text-[11px] font-extrabold text-[#06090e]"
+					>
+						{userInitial}
+					</span>
+				{/if}
+				<ChevronDown class="h-3 w-3 text-slate-400 transition {userMenuOpen ? 'rotate-180' : ''}" />
+			</button>
+
+			{#if userMenuOpen}
+				<div
+					class="fixed inset-0 z-30"
+					role="presentation"
+					onclick={() => (userMenuOpen = false)}
+				></div>
+				<div
+					class="absolute right-0 z-40 mt-2 w-72 overflow-hidden rounded-xl border border-slate-800 bg-[#0d131c] shadow-2xl shadow-black/60"
+					role="menu"
+				>
+					<div class="border-b border-slate-800/80 p-3.5">
+						<div class="flex items-center gap-2.5">
+							{#if authStore.user?.photoURL}
+								<img
+									src={authStore.user.photoURL}
+									alt=""
+									class="h-9 w-9 rounded-lg object-cover"
+									referrerpolicy="no-referrer"
+								/>
+							{:else}
+								<span
+									class="solana-gradient-bg flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-sm font-extrabold text-[#06090e]"
+								>
+									{userInitial}
+								</span>
+							{/if}
+							<div class="min-w-0 flex-1">
+								<div class="truncate text-xs font-bold text-white">
+									{authStore.user?.displayName ?? 'Pengguna'}
+								</div>
+								<div class="truncate font-mono text-[10px] text-slate-400">
+									{authStore.user?.email ?? ''}
+								</div>
+							</div>
+						</div>
+						<div class="mt-2.5 flex flex-wrap items-center gap-1.5">
+							{#if authStore.isMaster}
+								<span
+									class="rounded bg-purple-500/15 px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-purple-300 uppercase"
+								>
+									Admin Master
+								</span>
+							{:else}
+								<span
+									class="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-slate-300 uppercase"
+								>
+									Pengguna
+								</span>
+							{/if}
+							<span
+								class="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-emerald-300 uppercase"
+							>
+								Aktif
+							</span>
+						</div>
+					</div>
+
+					<div class="space-y-2.5 border-b border-slate-800/80 p-3.5">
+						{#if authStore.isMaster}
+							<div class="flex items-center gap-2 text-[11px] text-slate-300">
+								<ShieldCheck class="h-3.5 w-3.5 shrink-0 text-purple-300" />
+								<span>Akses penuh tanpa batas kuota AI</span>
+							</div>
+						{:else if usage && limits}
+							<div>
+								<div class="mb-1 flex items-center justify-between text-[10px]">
+									<span class="text-slate-400">Aksi AI hari ini</span>
+									<span class="font-mono font-bold text-slate-200">
+										{usage.aiRuns}/{limits.dailyAiRuns}
+									</span>
+								</div>
+								<div class="h-1.5 overflow-hidden rounded-full bg-slate-800">
+									<div
+										class="h-full rounded-full {runsPct >= 100
+											? 'bg-rose-400'
+											: runsPct >= 75
+												? 'bg-amber-400'
+												: 'bg-emerald-400'}"
+										style="width: {runsPct}%"
+									></div>
+								</div>
+							</div>
+							<div>
+								<div class="mb-1 flex items-center justify-between text-[10px]">
+									<span class="text-slate-400">Biaya AI hari ini</span>
+									<span class="font-mono font-bold text-slate-200">
+										${usage.aiCostUsd.toFixed(4)} / ${limits.dailyAiCostUsd.toFixed(2)}
+									</span>
+								</div>
+								<div class="h-1.5 overflow-hidden rounded-full bg-slate-800">
+									<div
+										class="h-full rounded-full {costPct >= 100
+											? 'bg-rose-400'
+											: costPct >= 75
+												? 'bg-amber-400'
+												: 'bg-purple-400'}"
+										style="width: {costPct}%"
+									></div>
+								</div>
+							</div>
+							<div class="text-[10px] text-slate-500">Kuota direset pukul 00:00 WIB</div>
+						{/if}
+					</div>
+
+					<div class="p-1.5">
+						{#if authStore.isAdmin}
+							<a
+								href="/admin"
+								role="menuitem"
+								onclick={() => (userMenuOpen = false)}
+								class="flex items-center gap-2 rounded-lg px-2.5 py-2 text-[11px] font-bold text-slate-300 transition hover:bg-slate-800 hover:text-white"
+							>
+								<Users class="h-3.5 w-3.5 text-amber-300" />
+								Panel Admin
+							</a>
+						{/if}
+						<button
+							type="button"
+							role="menuitem"
+							onclick={() => authStore.signOutUser()}
+							class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[11px] font-bold text-rose-300 transition hover:bg-rose-500/10 hover:text-rose-200"
+						>
+							<LogOut class="h-3.5 w-3.5" />
+							Keluar
+						</button>
+					</div>
+				</div>
+			{/if}
+		</div>
 	</div>
 </header>

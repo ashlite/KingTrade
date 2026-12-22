@@ -3,6 +3,7 @@ import type { RequestHandler } from './$types';
 import { ROUTING_PRESETS } from '#lib/agent/defaults.ts';
 import type { ModuleModelConfig, WalletAnalysisReport } from '#lib/agent/types.ts';
 import { callOpenRouterChat, extractJsonObject } from '#lib/server/openrouter.ts';
+import { checkAiQuota, getAuthContext, recordAiUsage } from '#lib/server/auth.ts';
 
 const BASE58_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
@@ -20,7 +21,7 @@ function hashSeed(input: string): number {
 	return Math.abs(h);
 }
 
-export const POST: RequestHandler = async ({ request, fetch }) => {
+export const POST: RequestHandler = async ({ request, fetch, locals }) => {
 	const body = (await request.json().catch(() => ({}))) as AnalyzeWalletBody;
 	const address = (body.address ?? '').trim();
 
@@ -29,6 +30,12 @@ export const POST: RequestHandler = async ({ request, fetch }) => {
 			{ error: 'Alamat Solana tidak valid. Gunakan format base58 (32–44 karakter).' },
 			{ status: 400 }
 		);
+	}
+
+	const auth = getAuthContext(locals);
+	const quota = checkAiQuota(auth);
+	if (!quota.ok) {
+		return json({ error: quota.error, code: quota.code }, { status: quota.status });
 	}
 
 	const cfg = body.moduleConfig ?? ROUTING_PRESETS.seimbang.wallet_profiler;
@@ -108,6 +115,7 @@ export const POST: RequestHandler = async ({ request, fetch }) => {
 	const userPrompt = `Analisa wallet ${address} (${liveSolBalance !== null ? `saldo SOL on-chain: ${liveSolBalance.toFixed(2)}` : 'data simulasi'}): ${JSON.stringify({ classification, riskScore, metrics: baseMetrics, holdings })}`;
 
 	const llm = await callOpenRouterChat(fetch, cfg, systemPrompt, userPrompt);
+	await recordAiUsage(auth.uid, llm.ok ? llm.estimatedCostUsd : 0);
 	const parsed = llm.ok
 		? extractJsonObject<{ summary?: string; warnings?: string[]; recommendations?: string[] }>(llm.content)
 		: null;

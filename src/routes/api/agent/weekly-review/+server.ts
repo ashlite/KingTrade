@@ -8,6 +8,7 @@ import type {
 	WeeklyReviewReport
 } from '#lib/agent/types.ts';
 import { callOpenRouterChat, extractJsonObject } from '#lib/server/openrouter.ts';
+import { checkAiQuota, getAuthContext, recordAiUsage } from '#lib/server/auth.ts';
 
 interface WeeklyReviewBody {
 	trades?: Array<{
@@ -30,8 +31,13 @@ interface WeeklyReviewBody {
 	moduleConfig?: ModuleModelConfig;
 }
 
-export const POST: RequestHandler = async ({ request, fetch }) => {
+export const POST: RequestHandler = async ({ request, fetch, locals }) => {
 	const body = (await request.json().catch(() => ({}))) as WeeklyReviewBody;
+	const auth = getAuthContext(locals);
+	const quota = checkAiQuota(auth);
+	if (!quota.ok) {
+		return json({ error: quota.error, code: quota.code }, { status: quota.status });
+	}
 	const cutoff = Date.now() - 7 * 86_400_000;
 	const trades = (body.trades ?? []).filter((t) => t.timestamp >= cutoff);
 	const debates = (body.debates ?? []).filter((d) => d.timestamp >= cutoff);
@@ -107,6 +113,7 @@ export const POST: RequestHandler = async ({ request, fetch }) => {
 	const userPrompt = `Ringkasan 7 hari: ${JSON.stringify(summary)}, guardrails aktif: ${JSON.stringify(g)}`;
 
 	const llm = await callOpenRouterChat(fetch, cfg, systemPrompt, userPrompt);
+	await recordAiUsage(auth.uid, llm.ok ? llm.estimatedCostUsd : 0);
 	const parsed = llm.ok
 		? extractJsonObject<{
 				agentCalibration?: WeeklyReviewReport['agentCalibration'];

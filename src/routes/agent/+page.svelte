@@ -22,6 +22,7 @@
 	import TopNav from '#lib/components/TopNav.svelte';
 	import { store } from '#lib/store.svelte.ts';
 	import { agentStore } from '#lib/agent/store.svelte.ts';
+	import { authStore } from '#lib/auth.svelte.ts';
 	import { AGENT_MODULES, SAMPLE_WALLETS } from '#lib/agent/defaults.ts';
 	import { formatCompact, formatPercent, formatPrice, formatTimeAgo, formatUsdc, shortenAddress } from '#lib/market.ts';
 	import type { AgentExecutionMode, AgentModuleId, RoutingPreset } from '#lib/agent/types.ts';
@@ -111,6 +112,17 @@
 			</div>
 
 			<div class="flex flex-wrap items-center gap-2.5">
+				{#if !authStore.isMaster && authStore.user}
+					<div
+						class="rounded-lg border border-slate-800 bg-[#070b11] px-3 py-1.5 text-right"
+						title="Kuota aksi AI harian yang diberikan Admin Master (reset 00:00 WIB)"
+					>
+						<div class="text-[10px] text-slate-500 uppercase">Kuota AI Harian</div>
+						<div class="font-mono text-xs font-bold text-white">
+							{authStore.user.usage.aiRuns}<span class="text-slate-500">/{authStore.user.limits.dailyAiRuns} aksi</span>
+						</div>
+					</div>
+				{/if}
 				<div class="rounded-lg border border-slate-800 bg-[#070b11] px-3 py-1.5 text-right">
 					<div class="text-[10px] text-slate-500 uppercase">Biaya LLM Hari Ini</div>
 					<div class="font-mono text-xs font-bold text-white">
@@ -936,8 +948,9 @@
 						</div>
 					</div>
 
-					<div class="rounded-lg border border-slate-800/80 bg-[#070b11] p-3 text-[11px] text-slate-400">
+					<div class="rounded-lg border border-slate-800/80 bg-[#070b11] p-3 text-[11px] leading-relaxed text-slate-400">
 						Isi <code class="text-purple-300">OPENROUTER_API_KEY</code> (dan opsional <code class="text-purple-300">SOLANA_RPC_URL</code>) pada file <code class="text-slate-200">.env</code> di server untuk mengaktifkan inferensi LLM live dan saldo on-chain.
+						Setiap aksi AI (scan, analisa wallet, debat, review mingguan) dihitung sebagai 1 aksi terhadap kuota harian Anda yang diatur Admin Master di Panel Admin.
 					</div>
 				</section>
 			</div>
