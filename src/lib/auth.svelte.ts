@@ -340,7 +340,7 @@ class AuthStore {
 		} finally {
 			this.resetToSignedOut();
 			this.actionPending = false;
-			if (typeof window !== 'undefined') window.location.assign('/');
+			if (typeof window !== 'undefined') window.location.replace('/');
 		}
 	}
 

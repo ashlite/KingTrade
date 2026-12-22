@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import './layout.css';
-	import favicon from '#lib/assets/favicon.svg';
 	import { X, CheckCircle2, AlertCircle, Info, Crown, LoaderCircle } from '@lucide/svelte';
 	import { store } from '#lib/store.svelte.ts';
 	import { authStore } from '#lib/auth.svelte.ts';
@@ -18,11 +17,7 @@
 	});
 </script>
 
-<svelte:head>
-	<link rel="icon" href={favicon} />
-</svelte:head>
-
-{#if true}
+{#if authStore.status === 'approved'}
 	{@render children()}
 {:else if authStore.status === 'unauthenticated'}
 	<AuthScreen />
