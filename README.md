@@ -1,12 +1,13 @@
 # King Trade — Terminal Trading Solana
 
-**Versi:** `1.0.0` (Semantic Versioning) — riwayat lengkap ada di [CHANGELOG.md](CHANGELOG.md) dan di modal **Versi & Changelog** dalam aplikasi.
+**Versi:** `1.1.0` (Semantic Versioning) — riwayat lengkap ada di [CHANGELOG.md](CHANGELOG.md) dan di modal **Versi & Changelog** dalam aplikasi.
 
-Aplikasi web terminal trading ekosistem **Solana** dalam **Mode Paper Trading**, dibangun dengan **Bun**, **SvelteKit 3 (Svelte 5 Runes)**, **Tailwind CSS v4**, dan **TradingView Lightweight Charts v5**.
+Aplikasi web terminal trading ekosistem **Solana** dalam **Mode Paper Trading**, dibangun dengan **Bun**, **SvelteKit 3 (Svelte 5 Runes)**, **Tailwind CSS v4**, dan **TradingView Lightweight Charts v5**. Aplikasi **tertutup untuk umum**: seluruh halaman dan API berada di balik login **Firebase Authentication** dan persetujuan **Admin Master** yang datanya tersimpan di **Cloud Firestore**.
 
 ## Dokumentasi
 
 - [CHANGELOG.md](CHANGELOG.md) — daftar changelog & versi rilis (format Keep a Changelog).
+- [Panduan Autentikasi Firebase, Approval & Limit AI](docs/AUTH_FIREBASE.md) — setup Firebase project, Authentication, Firestore, service account, env, alur Admin Master, limit kuota AI, endpoint, dan troubleshooting.
 - [Panduan Git, Konvensi Commit, Rilis & Changelog](docs/GIT_WORKFLOW.md) — aturan commit message, branching, Semantic Versioning, release tag, dan kewajiban memperbarui changelog setiap perubahan.
 - [Product Requirements Document (PRD)](docs/PRD.md) — visi produk, fitur utama, batasan, dan roadmap.
 - [Dokumentasi Arsitektur](docs/ARCHITECTURE.md) — struktur proyek, alur data, API internal, manajemen state, dan catatan teknis.
@@ -14,19 +15,44 @@ Aplikasi web terminal trading ekosistem **Solana** dalam **Mode Paper Trading**,
 
 ## Fitur Utama
 
+- **Autentikasi Firebase & Akses Tertutup** — login email/kata sandi, Google, dan reset kata sandi. Pengguna baru berstatus *menunggu persetujuan*; hanya pengguna `approved` yang dapat mengakses Terminal, AI Trading Room, dan API.
+- **Admin Master & Panel Admin (`/admin`)** — pengguna pertama otomatis menjadi Admin Master: menyetujui/menangguhkan pengguna, mencari & memfilter pengguna, memantau pemakaian AI harian, serta mengatur **limit kuota AI** (`dailyAiRuns`, `dailyAiCostUsd`) per pengguna.
 - **Pasar & Watchlist Solana** (`SOL`, `JUP`, `RAY`, `WIF`, `BONK`, `JTO`, `PYTH`, `ORCA`, `POPCAT`) dengan pencarian, filter kategori, favorit, dan sparkline.
 - **Grafik Candlestick Real-Time** dengan timeframe `1m`–`1H`, histogram volume, indikator `MA(7/25)`, dan OHLCV readout.
 - **Trade Panel (Market & Limit)** dengan pengaturan slippage, biaya prioritas (`Normal`, `Cepat`, `Turbo`), dan estimasi output.
 - **Order Book & Transaksi Terbaru** dengan klik harga untuk mengisi form Limit Order.
 - **Portofolio Paper Trading** (`10,000 USDC`, `12.5 SOL`, `850 JUP`) tersimpan di `localStorage` lengkap dengan Unrealized/Realized PnL, Order Terbuka, Riwayat, dan tombol `Reset Demo`.
 - **Modal Dompet Solana** mendukung mode Paper Trading serta deteksi ekstensi Phantom, Solflare, dan Backpack.
-- **AI Trading Room (`/agent`)** — 10 modul agen OpenRouter: pemindai peluang harian, Whale Tracker, analisa wallet, debat Bull/Bear/Chair, guardrails risiko, auto-paper trading, dan introspeksi mingguan dengan Playbook berversi.
+- **AI Trading Room (`/agent`)** — 10 modul agen OpenRouter: pemindai peluang harian, Whale Tracker, analisa wallet, debat Bull/Bear/Chair, guardrails risiko, auto-paper trading, dan introspeksi mingguan dengan Playbook berversi. Setiap aksi AI dihitung terhadap kuota harian pengguna.
 - **Versi & Changelog di Aplikasi** — badge versi di navigasi atas membuka modal riwayat rilis di halaman Terminal maupun AI Agent.
+
+## Autentikasi Firebase & Kontrol Akses
+
+Aplikasi **wajib** terhubung ke Firebase Authentication + Cloud Firestore sebelum dapat digunakan. Ringkasan alurnya:
+
+1. Browser login via Firebase Web SDK (email/kata sandi, Google, atau reset kata sandi) lalu mengirim **ID token** ke server.
+2. Server memverifikasi ID token (JWKS Google via `jose`) dan membaca/menulis Firestore melalui **service account** (REST API) — browser tidak pernah mengakses Firestore langsung (`firestore.rules` menolak semua akses klien).
+3. **Pengguna pertama** yang login otomatis menjadi **Admin Master** (bootstrap atomik di `meta/bootstrap`). Pengguna berikutnya dibuat dengan status `pending` + limit default `20 aksi AI/hari` & `$0.50/hari`.
+4. Admin Master menyetujui/menangguhkan pengguna dan mengatur limit di **`/admin`**. Kuota AI ditegakkan di server (reset 00:00 WIB) pada endpoint scan, analisa wallet, debat trade, dan review mingguan; jika habis server membalas `429` (`AI_RUN_LIMIT` / `AI_COST_LIMIT`).
+5. Seluruh endpoint `/api/*` kecuali `/api/health` dan `/api/auth/*` diproteksi di `src/hooks.server.ts`. Pengguna `pending`/`suspended` ditolak `403`.
+
+### Environment yang Diperlukan
+
+Salin `.env.example` → `.env` lalu isi:
+
+| Variabel | Sifat | Keterangan |
+| --- | --- | --- |
+| `PUBLIC_FIREBASE_API_KEY`, `PUBLIC_FIREBASE_AUTH_DOMAIN`, `PUBLIC_FIREBASE_PROJECT_ID`, `PUBLIC_FIREBASE_APP_ID` | Publik (runtime) | Konfigurasi Firebase Web App. Dibaca saat runtime — cukup restart server setelah diubah. |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` **atau** `FIREBASE_SERVICE_ACCOUNT_BASE64` **atau** `FIREBASE_PROJECT_ID` + `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY` | Rahasia server | Kredensial service account untuk verifikasi ID token & akses Firestore. Jangan pernah di-commit. |
+| `OPENROUTER_API_KEY`, `OPENROUTER_SITE_URL`, `OPENROUTER_APP_NAME` | Opsional | Inferensi LLM live di AI Trading Room (tanpa ini → mode simulasi deterministik). |
+| `SOLANA_RPC_URL`, `HELIUS_API_KEY` | Opsional | Data on-chain live untuk analisa wallet (`HELIUS_API_KEY` belum dibaca kode; masukkan URL RPC lengkap ke `SOLANA_RPC_URL`). |
+
+Jika env Firebase belum lengkap, aplikasi menampilkan layar panduan setup dan **tidak membuka akses data**. Panduan langkah demi langkah (membuat project, mengaktifkan provider, Firestore rules, service account, membuat `.env` satu baris/base64, troubleshooting) ada di **[docs/AUTH_FIREBASE.md](docs/AUTH_FIREBASE.md)**.
 
 ## Versi & Changelog di Aplikasi
 
-- **Versi aplikasi** dibaca dari `package.json` (`version`) dan ditampilkan sebagai badge `v1.0.0` di `TopNav` (halaman `/` dan `/agent`). Klik badge tersebut untuk membuka modal **Versi & Changelog**.
-- **Modal Versi & Changelog** menampilkan versi aktif, tanggal rilis terbaru, ringkasan rilis, serta daftar perubahan per kategori: `Ditambahkan`, `Diubah`, `Usang`, `Dihapus`, `Diperbaiki`, dan `Keamanan`.
+- **Versi aplikasi** dibaca dari `package.json` (`version`) dan ditampilkan sebagai badge `v1.1.0` di `TopNav` (halaman `/`, `/agent`, `/admin`), pada layar login, dan di footer Panel Admin. Klik badge tersebut untuk membuka modal **Versi & Changelog**.
+- **Modal Versi & Changelog** tersedia di semua layar (termasuk sebelum login) dan menampilkan versi aktif, tanggal rilis terbaru, ringkasan rilis, serta daftar perubahan per kategori: `Ditambahkan`, `Diubah`, `Usang`, `Dihapus`, `Diperbaiki`, dan `Keamanan`.
 - **Sumber data tunggal:** `src/lib/changelog.json`. File ini dipakai oleh modal aplikasi dan oleh skrip rilis untuk membuat ulang [CHANGELOG.md](CHANGELOG.md).
 - **Setiap perubahan wajib dicatat** di bagian `Unreleased` pada `src/lib/changelog.json`. Saat rilis, `bun run release <patch|minor|major>` memindahkan entri tersebut menjadi versi baru, memperbarui `package.json`, membuat ulang `CHANGELOG.md`, membuat commit `chore(release): rilis vX.Y.Z`, dan annotated tag `vX.Y.Z`.
 
@@ -40,7 +66,7 @@ git config core.hooksPath .githooks
 git config commit.template .gitmessage
 
 # Format commit wajib: <tipe>(<scope>): <deskripsi>
-# Contoh: feat(ui): tambahkan modal versi dan changelog
+# Contoh: feat(auth): tambahkan login Firebase dan gerbang approval
 ```
 
 | Tipe commit | Kapan dipakai |
@@ -81,6 +107,10 @@ Opsi tambahan: `bun run release minor --dry-run` (simulasi tanpa mengubah file/G
 # Instal dependensi
 bun install
 
+# Siapkan environment (wajib untuk Firebase; lihat docs/AUTH_FIREBASE.md)
+cp .env.example .env
+# edit .env → isi PUBLIC_FIREBASE_* dan FIREBASE_SERVICE_ACCOUNT_JSON
+
 # Jalankan server development
 bun run dev -- --port 5173
 
@@ -97,4 +127,12 @@ bun run build
 bun run preview
 ```
 
-> Semua transaksi berjalan aman dalam **Mode Paper Trading** tanpa menarik dana asli.
+Docker (healthcheck memakai endpoint publik `/api/health`):
+
+```bash
+cp .env.example .env   # isi env Firebase & opsional OpenRouter
+docker compose up -d --build
+docker compose logs -f king-trade
+```
+
+> **Pengguna pertama yang mendaftar otomatis menjadi Admin Master.** Segera daftarkan akun admin Anda setelah deployment pertama sebelum membagikan URL aplikasi. Semua transaksi berjalan aman dalam **Mode Paper Trading** tanpa menarik dana asli.

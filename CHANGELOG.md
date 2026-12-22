@@ -6,6 +6,28 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ## [Unreleased]
 
+Rilis v1.1.0: autentikasi Firebase, persetujuan pengguna tertutup, Panel Admin Master, dan limit kuota AI harian.
+
+### Ditambahkan
+
+- Autentikasi Firebase (email/kata sandi, Google, dan reset kata sandi) yang membungkus seluruh aplikasi — halaman Terminal, AI Trading Room, serta endpoint /api/* hanya dapat diakses pengguna yang sudah login dan disetujui.
+- Bootstrap Admin Master otomatis untuk pengguna pertama melalui dokumen meta/bootstrap atomik di Cloud Firestore.
+- Panel Admin (/admin) untuk menyetujui atau menangguhkan pengguna, mencari dan memfilter pengguna, memantau pemakaian AI harian, serta mengatur limit kuota per pengguna.
+- Limit kuota AI harian per pengguna (dailyAiRuns dan dailyAiCostUsd) yang ditegakkan di server untuk aksi scan peluang, analisa wallet, debat trade, dan review mingguan.
+- Layar status akses (menunggu persetujuan / ditangguhkan), menu akun dengan progres pemakaian kuota, dan layar panduan setup Firebase bila environment belum lengkap.
+- Endpoint baru: /api/health, /api/auth/config, /api/auth/session, /api/auth/me, /api/admin/users, dan /api/admin/users/[uid].
+- Panduan setup Firebase (docs/AUTH_FIREBASE.md), firestore.rules yang menolak akses langsung klien, firebase.json, serta variabel Firebase di .env.example.
+
+### Diubah
+
+- Seluruh request API dari klien kini otomatis menyertakan ID token Firebase; endpoint /api/prices, /api/candles, dan /api/agent/* dilindungi gerbang autentikasi di hooks.server.ts.
+- Healthcheck Docker beralih ke endpoint publik /api/health.
+
+### Keamanan
+
+- Firestore hanya diakses dari server melalui service account (REST API + verifikasi ID token via JWKS Google); aturan Firestore menolak seluruh baca/tulis langsung dari browser.
+- Admin Master dilindungi dari penangguhan dan perubahan limit; pengguna berstatus menunggu atau ditangguhkan langsung ditolak server.
+
 ## [1.0.0] - 2026-12-22
 
 Rilis publik pertama King Trade: terminal trading Solana Mode Paper Trading lengkap dengan AI Trading Room multi-agen.

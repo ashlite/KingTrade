@@ -182,6 +182,8 @@ Sebelum eksekusi diizinkan, mesin deterministik (non-LLM) wajib memvalidasi:
 
 ## 7. Kontrak API Internal (Rencana)
 
+> **Proteksi & Kuota (v1.1.0):** Seluruh endpoint `/api/agent/*` mewajibkan sesi **Firebase Authentication** yang sudah login dan disetujui **Admin Master** (Bearer ID token diverifikasi di `src/hooks.server.ts`), termasuk `/api/agent/models`. Aksi AI (`scan-opportunities`, `analyze-wallet`, `debate-trade`, `weekly-review`) tunduk pada limit kuota harian pengguna (`dailyAiRuns`, `dailyAiCostUsd`; reset 00:00 WIB): setiap aksi dihitung 1 run + estimasi biaya OpenRouter, dan bila habis server membalas `429` (`AI_RUN_LIMIT` / `AI_COST_LIMIT`). Pengguna berstatus `pending`/`suspended` ditolak `403`. Lihat [AUTH_FIREBASE.md](AUTH_FIREBASE.md).
+
 | Endpoint | Metode | Fungsi |
 | --- | --- | --- |
 | `/api/agent/models` | `GET` | Daftar model & harga token dari OpenRouter (cache 1 jam). |
@@ -257,4 +259,4 @@ HELIUS_API_KEY=your_helius_api_key
 SOLANA_RPC_URL=https://mainnet.helius-rpc.com/?api-key=your_helius_api_key
 ```
 
-Tanpa `OPENROUTER_API_KEY` atau `HELIUS_API_KEY`, seluruh alur **Daily Opportunity Scanner**, **Whale Signals**, **Roundtable Debate**, **Introspeksi Mingguan & Revisi Playbook**, **pemilihan model per modul**, dan **Auto-Paper Execution** tetap dapat diuji dalam mode **simulasi deterministik** (`source: "simulated"`).
+Tanpa `OPENROUTER_API_KEY` atau `HELIUS_API_KEY`, seluruh alur **Daily Opportunity Scanner**, **Whale Signals**, **Roundtable Debate**, **Introspeksi Mingguan & Revisi Playbook**, **pemilihan model per modul**, dan **Auto-Paper Execution** tetap dapat diuji dalam mode **simulasi deterministik** (`source: "simulated"`). Namun seluruh fitur agen tetap berada di balik login **Firebase Authentication** dan persetujuan **Admin Master** serta tunduk pada limit kuota AI harian pengguna (lihat [AUTH_FIREBASE.md](AUTH_FIREBASE.md)); env Firebase (`PUBLIC_FIREBASE_*` + kredensial service account) wajib diisi.

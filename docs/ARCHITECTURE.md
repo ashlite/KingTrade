@@ -13,6 +13,9 @@ Dokumen ini menjelaskan struktur teknis, alur data, API internal, manajemen stat
 | **Adapter** | `@sveltejs/adapter-bun` | Menghasilkan server HTTP produksi native Bun. |
 | **Styling** | Tailwind CSS v4 (`@tailwindcss/vite`) | Tema dark terminal, layout responsif, animasi flash harga. |
 | **Grafik** | `lightweight-charts` v5 | Chart candlestick, volume histogram, overlay MA(7/25), crosshair OHLCV. |
+| **Autentikasi (client)** | `firebase` (Firebase Web SDK — Auth) | Login email/kata sandi, Google, reset kata sandi, persistensi sesi, dan pengambilan ID token di browser. |
+| **Verifikasi token (server)** | `jose` + JWKS publik Google | Verifikasi ID token Firebase Auth di server tanpa `firebase-admin`. |
+| **Database pengguna** | Cloud Firestore (REST API + service account) | Menyimpan `meta/bootstrap` (Admin Master) dan `users/{uid}` (status approval, limit, pemakaian AI harian). |
 | **Ikon** | `@lucide/svelte` | Ikon UI terminal. |
 | **Bahasa** | TypeScript 6 (`strict: true`) | Type-safety penuh dan pemeriksaan dengan `svelte-check`. |
 
@@ -26,21 +29,31 @@ d:\WEB\King Trade\
 │   └── commit-msg                  # Hook validasi Conventional Commits
 ├── .gitmessage                     # Template pesan commit (git commit tanpa -m)
 ├── CHANGELOG.md                    # Riwayat rilis (dibuat dari src/lib/changelog.json)
+├── firebase.json                   # Konfigurasi deploy Firestore rules (firebase CLI)
+├── firestore.rules                 # Tolak seluruh akses Firestore langsung dari klien
 ├── docs/
 │   ├── PRD.md                      # Dokumen kebutuhan produk & roadmap
 │   ├── ARCHITECTURE.md             # Dokumentasi arsitektur & teknis
 │   ├── AI_AGENT.md                 # Desain Agentic Auto-Trader (10 modul OpenRouter)
+│   ├── AUTH_FIREBASE.md            # Panduan setup Firebase Auth, Firestore, approval & limit
 │   └── GIT_WORKFLOW.md             # Konvensi commit, branching, SemVer, rilis & tag
 ├── scripts/
 │   └── release.ts                  # Otomasi rilis: bump versi, changelog, commit, tag
 ├── src/
+│   ├── app.d.ts                    # Tipe App.Locals (auth) & namespace App
 │   ├── app.html                    # Shell HTML gelap + font Inter & JetBrains Mono
+│   ├── env.ts                      # Definisi env publik (defineEnvVars) → $app/env/public
+│   ├── hooks.server.ts             # Gerbang API: verifikasi ID token + status approved
 │   ├── routes/
 │   │   ├── layout.css              # Token Tailwind v4, scrollbar, utilitas flash
-│   │   ├── +layout.svelte          # Root layout, favicon, toast global, modal changelog
+│   │   ├── +layout.svelte          # Root layout: gerbang auth, toast global, modal changelog
 │   │   ├── +page.svelte            # Grid utama terminal + drawer mobile
 │   │   ├── agent/+page.svelte      # Halaman AI Trading Room (/agent)
+│   │   ├── admin/+page.svelte      # Panel Admin Master (/admin)
 │   │   └── api/
+│   │       ├── health/+server.ts   # Healthcheck publik (Docker)
+│   │       ├── auth/               # config, session (bootstrap), me (polling profil)
+│   │       ├── admin/users/        # GET daftar pengguna, PATCH [uid] status & limit
 │   │       ├── prices/+server.ts   # Proxy harga CoinGecko (cache 20s + fallback)
 │   │       ├── candles/+server.ts  # Proxy kline Binance (cache 25s + fallback)
 │   │       └── agent/              # Endpoint model, scan, wallet, debate, weekly review
@@ -49,14 +62,25 @@ d:\WEB\King Trade\
 │       ├── tokens.ts               # Katalog kurasi 9 token ekosistem Solana
 │       ├── market.ts               # Formatter angka, SMA, order book & candle generator
 │       ├── store.svelte.ts         # State engine reaktif (Svelte 5 runes + localStorage)
+│       ├── api.ts                  # apiFetch (Bearer ID token) + readApiError
+│       ├── auth.svelte.ts          # AuthStore: sesi Firebase, status approval, aksi login
+│       ├── auth/types.ts           # Tipe UserProfile, limit, usage, AuthContext, todayWib
+│       ├── firebase/client.ts      # Inisialisasi Firebase Web SDK (lazy, browser-only)
 │       ├── changelog.json          # Sumber data versi & changelog (UI + CHANGELOG.md)
 │       ├── changelog.ts            # Tipe changelog, metadata kategori, APP_VERSION
 │       ├── changelog.svelte.ts     # State global modal Versi & Changelog
 │       ├── agent/                  # defaults.ts, store.svelte.ts, types.ts (agen AI)
-│       ├── server/openrouter.ts    # Klien OpenRouter
+│       ├── server/
+│       │   ├── openrouter.ts       # Klien OpenRouter + hasOpenRouterKey
+│       │   ├── firebase.ts         # Verifikasi ID token (jose) + Firestore REST (service account)
+│       │   └── auth.ts             # Bootstrap Admin Master, approval, kuota AI, admin user ops
 │       └── components/
-│           ├── TopNav.svelte       # Navigasi atas + badge versi aplikasi
-│           ├── ChangelogModal.svelte # Modal Versi & Changelog
+│           ├── TopNav.svelte       # Navigasi atas + badge versi + menu akun/kuota
+│           ├── AuthScreen.svelte   # Layar masuk/daftar/Google/reset kata sandi
+│           ├── AccessStatusScreen.svelte  # Layar menunggu persetujuan / ditangguhkan
+│           ├── FirebaseSetupScreen.svelte # Layar panduan setup Firebase / error auth
+│           ├── AdminUserCard.svelte       # Kartu pengguna di Panel Admin
+│           ├── ChangelogModal.svelte      # Modal Versi & Changelog
 │           ├── TokenList.svelte
 │           ├── TokenHeader.svelte
 │           ├── TradingChart.svelte
@@ -64,7 +88,7 @@ d:\WEB\King Trade\
 │           ├── TradePanel.svelte
 │           ├── PortfolioDock.svelte
 │           └── WalletModal.svelte
-├── package.json                    # Script dev/build/check/release
+├── package.json                    # Script dev/build/check/release + deps firebase, jose
 ├── tsconfig.json
 └── vite.config.ts
 ```
@@ -77,14 +101,21 @@ d:\WEB\King Trade\
 
 ```mermaid
 flowchart LR
-    CG["CoinGecko API"] --> P["GET /api/prices (Cache 20s)"]
-    BN["Binance Klines API"] --> C["GET /api/candles (Cache 25s)"]
+    U["Browser / UI"] -- "1. Login" --> FA["Firebase Auth Web SDK"]
+    FA -- "2. Bearer ID token" --> HK["hooks.server.ts\nverifikasi token + status approved"]
+    HK --> P["GET /api/prices (Cache 20s)"]
+    HK --> C["GET /api/candles (Cache 25s)"]
+    HK --> AG["/api/agent/*\n(cek kuota AI harian)"]
+    CG["CoinGecko API"] --> P
+    BN["Binance Klines API"] --> C
     P --> S["TradingStore (store.svelte.ts)"]
     S <--> LS["localStorage (king-trade-solana-v1)"]
     S --> UI["Komponen UI (TopNav, TokenList, TradePanel, PortfolioDock)"]
     C --> CH["TradingChart (rawCandles + lightweight-charts)"]
     S -- "micro-tick 2s (untrack)" --> CH
     S --> OB["OrderBookAndTrades"]
+    HK -. "profil, status, limit, usage" .-> FS["Cloud Firestore\n(meta/bootstrap, users/{uid})"]
+    FS -. "REST + service account" .-> HK
 ```
 
 ### Detail Endpoint Internal
@@ -116,6 +147,8 @@ flowchart LR
 - **Caching:** In-memory cache per `${symbol}:${tf}` selama **25 detik**.
 - **Deteksi Drift Harga:** Jika sumber cache adalah `simulated` dan harga penutupan terakhir berbeda `> 5%` dari parameter `price`, server otomatis menghasilkan ulang rangkaian candle agar selaras dengan harga live terbaru.
 - **Fallback:** Fungsi `generateCandles()` di `src/lib/market.ts` membentuk 160 candle deterministik yang berakhir tepat pada `targetPrice`.
+
+> **Proteksi:** Sejak v1.1.0 seluruh endpoint `/api/*` (kecuali `/api/health`, `/api/auth/config`, `/api/auth/session`, dan `/api/auth/me`) mewajibkan Bearer ID token Firebase pengguna berstatus `approved` melalui `src/hooks.server.ts`. Rincian endpoint auth, admin, dan kuota AI ada di bagian 11.
 
 ---
 
@@ -174,10 +207,11 @@ bun run release minor --dry-run   # simulasi tanpa mengubah file/Git
 
 ## 7. Deployment dengan Docker (Server Mandiri)
 
-Repository dilengkapi [Dockerfile](../Dockerfile) (multi-stage build berbasis `oven/bun:1.4-alpine` dengan user non-root `bun` dan healthcheck `/api/prices`), [docker-compose.yml](../docker-compose.yml), [.dockerignore](../.dockerignore), dan [.env.example](../.env.example).
+Repository dilengkapi [Dockerfile](../Dockerfile) (multi-stage build berbasis `oven/bun:1.4-alpine` dengan user non-root `bun` dan healthcheck publik `/api/health`), [docker-compose.yml](../docker-compose.yml), [.dockerignore](../.dockerignore), dan [.env.example](../.env.example).
 
 ```bash
-# Salin konfigurasi environment (opsional, isi OPENROUTER_API_KEY & SOLANA_RPC_URL)
+# Salin konfigurasi environment — WAJIB isi Firebase (publik + service account),
+# opsional OPENROUTER_API_KEY & SOLANA_RPC_URL. Lihat docs/AUTH_FIREBASE.md.
 cp .env.example .env
 
 # Build & jalankan container produksi
@@ -188,15 +222,15 @@ docker compose ps
 docker compose logs -f king-trade
 ```
 
-Aplikasi akan tersedia di `http://<SERVER_IP>:3000` (atau dibalik reverse proxy seperti Caddy/Nginx untuk HTTPS).
+Aplikasi akan tersedia di `http://<SERVER_IP>:3000` (atau dibalik reverse proxy seperti Caddy/Nginx untuk HTTPS). `docker-compose.yml` meneruskan isi `.env` sebagai environment runtime (`env_file`, opsional) sehingga `PUBLIC_FIREBASE_*` dan kredensial service account tidak perlu di-bake ke dalam image dan perubahan `.env` cukup diikuti restart container.
 
 ---
 
-## 8. Opsi Persistensi Cloud: Firebase (Opsional)
+## 8. Persistensi Data: Firestore untuk Pengguna, localStorage untuk State Trading
 
-Saat ini seluruh state trading dan agen berjalan lokal di `localStorage` (`king-trade-solana-v1` & `king-trade-agent-v1`) agar bisa langsung dipakai tanpa setup cloud. Bila nantinya diperlukan sinkronisasi lintas perangkat / multi-pengguna:
-- **Firebase Authentication** dapat ditambahkan untuk login pengguna (Google / Email / Wallet-linked custom token).
-- **Cloud Firestore** dapat menyimpan koleksi `users/{uid}/portfolio`, `users/{uid}/trades`, `users/{uid}/agentDebates`, `users/{uid}/playbooks`, dan `users/{uid}/weeklyReviews` dengan aturan keamanan ketat per `uid` (dibuat lewat `firestore.rules` saat proyek Firebase siap dihubungkan).
+- **Cloud Firestore (server-side via service account):** menyimpan dokumen `meta/bootstrap` (Admin Master pertama) dan koleksi `users/{uid}` (identitas, role, status approval, limit kuota AI, pemakaian AI harian, waktu login/persetujuan). Hanya diakses dari server melalui Firestore REST API; `firestore.rules` menolak seluruh akses langsung dari browser.
+- **`localStorage` (per browser):** state simulasi trading (`king-trade-solana-v1`) dan konfigurasi/playbook agen (`king-trade-agent-v1`) masih tersimpan lokal di browser agar aplikasi tetap ringan dan mode Paper Trading langsung dapat dipakai setelah login.
+- **Rencana lanjutan (opsional):** sinkronisasi portofolio, riwayat trade, dan playbook per pengguna ke koleksi Firestore `users/{uid}/...` bila diperlukan akses lintas perangkat.
 
 ---
 
@@ -206,20 +240,74 @@ Checklist sebelum merilis perubahan baru:
 1. Jalankan `bun run check` — pastikan `0 errors` dan `0 warnings`.
 2. Jalankan `bun run build` — pastikan SSR, client bundle, dan `@sveltejs/adapter-bun` selesai tanpa error.
 3. Buka aplikasi di browser dan verifikasi:
-   - Status HTTP `/`, `/agent`, `/api/prices`, dan `/api/candles` bernilai `200`.
+   - Tanpa login: `/api/prices` & `/api/agent/models` mengembalikan `401 UNAUTHENTICATED`; `/api/health` & `/api/auth/config` mengembalikan `200`.
+   - Jika env Firebase belum lengkap: tampil layar panduan setup, bukan konten aplikasi.
+   - Login pengguna pertama → otomatis menjadi Admin Master dan dapat membuka `/admin`; pengguna kedua → layar menunggu persetujuan; setelah disetujui → aplikasi terbuka.
+   - Badge kuota AI di menu akun & `/agent` bertambah setelah aksi AI; limit yang habis menghasilkan toast `429` (`AI_RUN_LIMIT` / `AI_COST_LIMIT`).
+   - Status HTTP `/`, `/agent`, `/admin`, `/api/prices`, dan `/api/candles` bernilai `200` setelah login approved.
    - Tidak ada error di console browser.
    - Pergantian pair dan timeframe memperbarui grafik candlestick dengan harga yang selaras.
    - Eksekusi Market Buy/Sell, pemasangan & pembatalan Limit Order, serta `Reset Demo` berfungsi benar dan tersimpan setelah refresh halaman.
-   - Badge versi di `TopNav` membuka modal **Versi & Changelog** dan menampilkan rilis terbaru.
+   - Badge versi di `TopNav` serta layar login membuka modal **Versi & Changelog** dan menampilkan rilis terbaru.
 4. Pastikan `[Unreleased]` di `src/lib/changelog.json` sudah mencatat perubahan, lalu jalankan `bun run release patch|minor|major` dan `git push origin main --follow-tags` (lihat [GIT_WORKFLOW.md](GIT_WORKFLOW.md)).
 
 ---
 
 ## 10. Versi, Changelog & Alur Rilis
 
-- **Sumber versi tunggal:** `package.json` (`version`). `src/lib/changelog.ts` mengekspor nilainya sebagai `APP_VERSION`, yang ditampilkan sebagai badge di `TopNav.svelte` pada halaman `/` dan `/agent`.
+- **Sumber versi tunggal:** `package.json` (`version`). `src/lib/changelog.ts` mengekspor nilainya sebagai `APP_VERSION`, yang ditampilkan sebagai badge di `TopNav.svelte` (halaman `/`, `/agent`, `/admin`), layar autentikasi, dan footer Panel Admin.
 - **Sumber changelog tunggal:** `src/lib/changelog.json` berisi array `entries` (`version`, `date`, `title`, `changes[{ type, text }]`). Kategori: `added`, `changed`, `deprecated`, `removed`, `fixed`, `security`. Entri `Unreleased` yang masih kosong tidak ditampilkan di UI.
 - **Tampilan aplikasi:** `ChangelogModal.svelte` dipasang sekali di `+layout.svelte` dan dikontrol oleh state global `changelogModal` (`src/lib/changelog.svelte.ts`). Tombol badge versi di `TopNav.svelte` memanggil `openChangelog()`; modal dapat ditutup lewat tombol, backdrop, atau tombol `Esc`.
 - **Sinkronisasi dokumen:** `scripts/release.ts` (`bun run release <patch|minor|major|x.y.z>`) memindahkan entri `Unreleased` → rilis bertanggal, memperbarui `package.json`, membuat ulang `CHANGELOG.md`, menjalankan `bun run check` + `bun run build`, lalu membuat commit `chore(release): rilis vX.Y.Z` dan annotated tag `vX.Y.Z`.
 - **Penegakan konvensi:** `.githooks/commit-msg` memvalidasi format Conventional Commits; `.gitmessage` menyediakan template. Aktifkan sekali per clone dengan `git config core.hooksPath .githooks` dan `git config commit.template .gitmessage`.
 - **Dokumentasi lengkap:** [GIT_WORKFLOW.md](GIT_WORKFLOW.md) dan [CHANGELOG.md](../CHANGELOG.md).
+
+---
+
+## 11. Autentikasi Firebase, Approval & Limit AI
+
+Aplikasi tertutup untuk umum: hanya pengguna Firebase yang **login** dan berstatus **approved** yang dapat memakai halaman maupun API. Panduan operasional lengkap ada di [AUTH_FIREBASE.md](AUTH_FIREBASE.md).
+
+### 11.1 Alur Autentikasi
+
+1. **Login (browser):** `src/lib/firebase/client.ts` menginisialisasi Firebase Web SDK secara lazy memakai `PUBLIC_FIREBASE_*` dari `src/env.ts` (`$app/env/public`). `AuthStore` (`src/lib/auth.svelte.ts`) berlangganan `onAuthStateChanged` dan memanggil `POST /api/auth/session` dengan Bearer ID token.
+2. **Bootstrap & profil (server):** `ensureUserProfile()` di `src/lib/server/auth.ts`:
+   - Memverifikasi ID token via `verifyFirebaseIdToken()` (`jose` + JWKS `securetoken@system.gserviceaccount.com`; issuer `https://securetoken.google.com/{projectId}`, audience `projectId`, algoritma `RS256`).
+   - Membuat `meta/bootstrap` dengan precondition `exists: false` secara atomik. Pembuat pertama = **Admin Master** (`role: "admin"`, `isMaster: true`, `status: "approved"`).
+   - Pengguna berikutnya dibuat `status: "pending"` dengan limit default `20` aksi AI & `$0.50` per hari.
+   - Sinkronisasi `email`/`displayName`/`photoURL`/`lastLoginAt` dari token; Admin Master selalu dipulihkan sebagai admin approved.
+3. **Gerbang UI:** `+layout.svelte` memanggil `authStore.init()` dan merender `AuthScreen`, `AccessStatusScreen` (pending/suspended), `FirebaseSetupScreen` (unconfigured/error), atau konten aplikasi hanya saat `status === 'approved'`. Selama `pending`, `AuthStore` melakukan polling `GET /api/auth/me` setiap 20 detik.
+4. **Gerbang API:** `src/hooks.server.ts` mencegat semua `/api/*` kecuali `isPublicApiPath()` (`/api/health`, `/api/auth/*`). `authenticateApprovedRequest()` memverifikasi token + membaca profil, mengembalikan `401` / `403 ACCOUNT_PENDING` / `403 ACCOUNT_SUSPENDED` / `503`, lalu menempelkan `AuthContext` ke `event.locals.auth`.
+5. **Request klien:** `apiFetch()` (`src/lib/api.ts`) menyisipkan header `Authorization: Bearer <ID token>` untuk semua panggilan `/api/*` dari `TradingStore`, `TradingChart`, `AgentStore`, dan panel admin; respons `401/403` memicu event `king-trade:auth-check` untuk menyegarkan status akun, sedangkan `POST /api/agent/*` memicu `king-trade:usage-updated`.
+
+### 11.2 Akses Firestore & Data
+
+- `src/lib/server/firebase.ts` mengakses Firestore lewat REST API (`https://firestore.googleapis.com/v1/projects/{projectId}/databases/(default)/documents`) memakai OAuth2 JWT service account (`jose` `SignJWT` + `importPKCS8`), dengan encoder/decoder nilai Firestore (`stringValue`, `integerValue`, `doubleValue`, `mapValue`, dll.).
+- Kredensial service account dibaca dari `FIREBASE_SERVICE_ACCOUNT_JSON`, `FIREBASE_SERVICE_ACCOUNT_BASE64`, atau `FIREBASE_PROJECT_ID` + `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY`.
+- Koleksi: `meta/bootstrap` (`adminUid`, `adminEmail`, `initializedAt`) dan `users/{uid}` (`role`, `isMaster`, `status`, `limits`, `usage`, timestamp). `firestore.rules` melarang seluruh baca/tulis klien.
+- Bila env belum lengkap/valid, server merespons `503` dengan kode `AUTH_NOT_CONFIGURED`/`FIREBASE_CONFIG_INVALID` dan UI menampilkan daftar env yang kurang.
+
+### 11.3 Limit Kuota AI Harian
+
+- **Tipe & helper bersama:** `src/lib/auth/types.ts` (`UserLimits`, `UserUsage`, `DEFAULT_USER_LIMITS`, `LIMIT_BOUNDS`, `todayWib()` berbasis WIB UTC+7, `normalizeUsage()`).
+- **Pemeriksaan:** `checkAiQuota(context)` — Admin Master selalu lolos; pengguna lain ditolak `429 AI_RUN_LIMIT` bila `usage.aiRuns >= limits.dailyAiRuns` atau `429 AI_COST_LIMIT` bila `usage.aiCostUsd >= limits.dailyAiCostUsd`.
+- **Pencatatan:** `recordAiUsage(uid, costUsd)` di akhir endpoint `scan-opportunities`, `analyze-wallet`, `debate-trade`, dan `weekly-review` (1 run per aksi + akumulasi estimasi biaya OpenRouter; biaya 0 saat simulasi). `/api/agent/models` tidak dihitung.
+- **Reset harian:** `normalizeUsage()` menganggap pemakaian bertanggal selain hari ini (WIB) sebagai nol; penulisan berikutnya menyimpan tanggal baru.
+
+### 11.4 Endpoint Auth & Admin
+
+| Endpoint | Akses | Fungsi |
+| --- | --- | --- |
+| `GET /api/health` | Publik | Healthcheck Docker `{ ok: true, service, timestamp }` |
+| `GET /api/auth/config` | Publik | Status `serverConfigured`, `projectId`, `error` untuk layar setup |
+| `POST /api/auth/session` | ID token valid | Bootstrap Admin Master / buat profil pending / update `lastLoginAt`; mengembalikan `{ user }` |
+| `GET /api/auth/me` | ID token valid | Profil terbaru untuk polling status, limit, dan pemakaian |
+| `GET /api/admin/users` | Approved + `role: admin` | Daftar semua pengguna + statistik (`total`, `pending`, `approved`, `suspended`, `aiRunsToday`, `aiCostUsdToday`) |
+| `PATCH /api/admin/users/[uid]` | Approved + `role: admin` | Ubah `status` (`approved`/`suspended`) dan/atau `limits`; menolak perubahan Admin Master (`403 MASTER_PROTECTED`) |
+
+### 11.5 Keamanan & Batasan
+
+- Admin Master hanya satu (pengguna pertama) dan dilindungi dari penangguhan/perubahan limit; pemindahan admin manual melalui Firestore + restart server.
+- Token Firebase diverifikasi penuh (signature RS256, issuer, audience, `sub`, `iat`, `auth_time`, `exp`) sebelum profil dibaca.
+- Tidak ada penghapusan akun dari panel admin (gunakan Firebase Console) dan belum ada notifikasi otomatis ke admin saat ada pendaftar baru (status pending terlihat di `/admin`).
+- Cache memori proses: UID Admin Master (`meta/bootstrap`) dan token OAuth Google; restart server setelah intervensi manual di Firestore.

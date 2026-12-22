@@ -1,6 +1,6 @@
 # Product Requirements Document (PRD) — King Trade
 
-**Versi Dokumen:** 1.1  
+**Versi Dokumen:** 1.2  
 **Tanggal:** 22 Desember 2026  
 **Produk:** King Trade — Terminal Trading Solana  
 **Status:** MVP Aktif (Mode Paper Trading)
@@ -46,6 +46,7 @@ Aplikasi dibangun menggunakan **Bun** dan **SvelteKit (Svelte 5)** dengan tampil
 - Indikator badge **Mode Paper Trading**.
 - Ringkasan **Total Ekuitas** dan **Unrealized PnL** secara real-time.
 - Tombol badge versi aplikasi (`vX.Y.Z`) yang membuka modal **Versi & Changelog**.
+- Navigasi **Admin** (khusus Admin Master) dan **menu akun** berisi identitas, peran, progres pemakaian kuota AI harian, tautan Panel Admin, serta tombol **Keluar**.
 - Tombol sinkronisasi harga manual dan tombol **Hubungkan Dompet**.
 
 ### 4.2 Pasar Solana & Watchlist (`TokenList`)
@@ -101,13 +102,22 @@ Aplikasi dibangun menggunakan **Bun** dan **SvelteKit (Svelte 5)** dengan tampil
 - Modal dapat ditutup melalui tombol tutup, klik backdrop, atau tombol `Esc`.
 - Sumber data tunggal: `src/lib/changelog.json`; `CHANGELOG.md` dibuat otomatis saat rilis dan setiap rilis diberi annotated tag Git `vX.Y.Z` (lihat [GIT_WORKFLOW.md](GIT_WORKFLOW.md)).
 
+### 4.10 Autentikasi Firebase, Persetujuan Pengguna & Limit AI
+- Aplikasi **tertutup untuk umum**: halaman Terminal (`/`), AI Trading Room (`/agent`), Panel Admin (`/admin`), dan seluruh endpoint `/api/*` (kecuali `/api/health` dan `/api/auth/*`) hanya dapat diakses pengguna Firebase yang sudah login dan berstatus **Aktif** (`approved`).
+- Login memakai **Firebase Authentication**: email/kata sandi, Google, dan reset kata sandi via email. Layar login, layar menunggu persetujuan, layar akses ditangguhkan, dan layar panduan setup Firebase tampil sebelum konten aplikasi.
+- **Admin Master** adalah pengguna pertama yang login (bootstrap atomik pada dokumen `meta/bootstrap` di Cloud Firestore). Admin Master memiliki `role: "admin"`, akses penuh tanpa batas kuota AI, dan tidak dapat ditangguhkan atau diubah limitnya.
+- Pengguna baru berstatus **Menunggu** (`pending`) dengan limit default `20` aksi AI/hari dan `$0.50` biaya AI/hari; Admin Master dapat **Menyetujui**, **Menangguhkan**, atau **Mengaktifkan Kembali** pengguna.
+- **Panel Admin (`/admin`)**: statistik pengguna (total, menunggu, aktif, ditangguhkan) dan pemakaian AI hari ini, filter status, pencarian nama/email/UID, serta pengaturan limit harian per pengguna (`dailyAiRuns` 0–100000, `dailyAiCostUsd` 0–1000).
+- **Limit kuota AI harian** (reset pukul 00:00 WIB) ditegakkan di server untuk aksi scan peluang, analisa wallet, debat trade, dan review mingguan; jika habis server merespons `429` (`AI_RUN_LIMIT` / `AI_COST_LIMIT`) dan UI menampilkan toast yang jelas.
+- Data pengguna, status persetujuan, limit, dan pemakaian AI harian disimpan di **Cloud Firestore** yang hanya diakses dari server melalui service account (panduan lengkap: [AUTH_FIREBASE.md](AUTH_FIREBASE.md)).
+
 ---
 
 ## 5. Persyaratan Non-Fungsional
 
 - **Performa**: Rendering chart lancar tanpa loop reaktif (`rawCandles` non-reaktif + `untrack()`), build produksi cepat dengan Bun.
 - **Reliabilitas**: API server melakukan caching (20 detik untuk harga, 25 detik untuk candle) serta memiliki fallback data deterministik bila endpoint eksternal tidak tersedia atau rate-limited.
-- **Keamanan**: Mode Paper Trading aktif secara default; tautan eksternal menggunakan `rel="noopener noreferrer"`; tidak ada penyimpanan private key.
+- **Keamanan**: Akses tertutup di balik Firebase Authentication + persetujuan Admin Master; semua endpoint `/api/*` memverifikasi ID token Firebase (JWKS Google) dan status pengguna di server; Firestore hanya diakses server via service account dan `firestore.rules` menolak seluruh akses langsung browser; kredensial server (service account, `OPENROUTER_API_KEY`) tidak pernah diekspos ke klien; Mode Paper Trading aktif secara default; tautan eksternal menggunakan `rel="noopener noreferrer"`; tidak ada penyimpanan private key.
 - **Persistensi**: Saldo, posisi, order terbuka, riwayat, favorit, pair aktif, dan timeframe tersimpan otomatis di `localStorage` (`king-trade-solana-v1`).
 - **Responsivitas**: Grid 3 kolom penuh pada desktop (`lg+`), dan susunan vertikal + drawer pasar pada tablet/mobile.
 

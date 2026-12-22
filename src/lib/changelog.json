@@ -3,8 +3,53 @@
 		{
 			"version": "Unreleased",
 			"date": null,
-			"title": "",
-			"changes": []
+			"title": "Rilis v1.1.0: autentikasi Firebase, persetujuan pengguna tertutup, Panel Admin Master, dan limit kuota AI harian.",
+			"changes": [
+				{
+					"type": "added",
+					"text": "Autentikasi Firebase (email/kata sandi, Google, dan reset kata sandi) yang membungkus seluruh aplikasi — halaman Terminal, AI Trading Room, serta endpoint /api/* hanya dapat diakses pengguna yang sudah login dan disetujui."
+				},
+				{
+					"type": "added",
+					"text": "Bootstrap Admin Master otomatis untuk pengguna pertama melalui dokumen meta/bootstrap atomik di Cloud Firestore."
+				},
+				{
+					"type": "added",
+					"text": "Panel Admin (/admin) untuk menyetujui atau menangguhkan pengguna, mencari dan memfilter pengguna, memantau pemakaian AI harian, serta mengatur limit kuota per pengguna."
+				},
+				{
+					"type": "added",
+					"text": "Limit kuota AI harian per pengguna (dailyAiRuns dan dailyAiCostUsd) yang ditegakkan di server untuk aksi scan peluang, analisa wallet, debat trade, dan review mingguan."
+				},
+				{
+					"type": "added",
+					"text": "Layar status akses (menunggu persetujuan / ditangguhkan), menu akun dengan progres pemakaian kuota, dan layar panduan setup Firebase bila environment belum lengkap."
+				},
+				{
+					"type": "added",
+					"text": "Endpoint baru: /api/health, /api/auth/config, /api/auth/session, /api/auth/me, /api/admin/users, dan /api/admin/users/[uid]."
+				},
+				{
+					"type": "added",
+					"text": "Panduan setup Firebase (docs/AUTH_FIREBASE.md), firestore.rules yang menolak akses langsung klien, firebase.json, serta variabel Firebase di .env.example."
+				},
+				{
+					"type": "changed",
+					"text": "Seluruh request API dari klien kini otomatis menyertakan ID token Firebase; endpoint /api/prices, /api/candles, dan /api/agent/* dilindungi gerbang autentikasi di hooks.server.ts."
+				},
+				{
+					"type": "changed",
+					"text": "Healthcheck Docker beralih ke endpoint publik /api/health."
+				},
+				{
+					"type": "security",
+					"text": "Firestore hanya diakses dari server melalui service account (REST API + verifikasi ID token via JWKS Google); aturan Firestore menolak seluruh baca/tulis langsung dari browser."
+				},
+				{
+					"type": "security",
+					"text": "Admin Master dilindungi dari penangguhan dan perubahan limit; pengguna berstatus menunggu atau ditangguhkan langsung ditolak server."
+				}
+			]
 		},
 		{
 			"version": "1.0.0",
