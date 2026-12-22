@@ -1,4 +1,4 @@
-export type TokenCategory = 'L1' | 'DeFi' | 'Meme' | 'Oracle' | 'Stable';
+export type TokenCategory = 'L1' | 'DeFi' | 'Meme' | 'Oracle' | 'Stable' | 'Lainnya';
 export type Timeframe = '1m' | '5m' | '15m' | '1h' | '4h' | '1d';
 export type OrderSide = 'buy' | 'sell';
 export type OrderType = 'market' | 'limit';
@@ -9,7 +9,7 @@ export interface SolanaToken {
 	symbol: string;
 	name: string;
 	mint: string;
-	coingeckoId: string;
+	coingeckoId?: string;
 	binanceSymbol?: string;
 	category: TokenCategory;
 	accent: string;
@@ -22,7 +22,6 @@ export interface SolanaToken {
 	volume24h: number;
 	liquidity: number;
 	marketCap: number;
-	sparkline: number[];
 	lastDirection: 'up' | 'down' | 'flat';
 }
 

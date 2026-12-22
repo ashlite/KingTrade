@@ -241,14 +241,18 @@ class AgentStore {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
-					tokens: store.tokens.map((t) => ({
-						symbol: t.symbol,
-						price: t.price,
-						change24h: t.change24h,
-						volume24h: t.volume24h,
-						liquidity: t.liquidity,
-						category: t.category
-					})),
+					// Kirim 250 koin dengan market cap terbesar agar payload & prompt tetap ringkas.
+					tokens: [...store.tokens]
+						.sort((a, b) => (b.marketCap || 0) - (a.marketCap || 0))
+						.slice(0, 250)
+						.map((t) => ({
+							symbol: t.symbol,
+							price: t.price,
+							change24h: t.change24h,
+							volume24h: t.volume24h,
+							liquidity: t.liquidity,
+							category: t.category
+						})),
 					moduleConfig: this.moduleConfigs.opportunity_scanner,
 					playbookRules: this.activePlaybook.rules,
 					minOpportunityScore: this.automation.minOpportunityScore

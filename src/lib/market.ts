@@ -1,12 +1,15 @@
 import type { CandlePoint, OrderBookRow, OrderSide, Timeframe, TradeTapeEntry } from './types';
 
 export function getPriceDecimals(price: number): number {
+	if (!Number.isFinite(price) || price <= 0) return 2;
 	if (price >= 1000) return 2;
 	if (price >= 10) return 2;
 	if (price >= 1) return 3;
 	if (price >= 0.1) return 4;
 	if (price >= 0.01) return 5;
-	return 8;
+	if (price >= 0.0001) return 8;
+	// Harga mikro (mis. token meme baru): tampilkan ~4 angka signifikan, maksimal 14 desimal.
+	return Math.min(14, Math.max(8, Math.ceil(-Math.log10(price)) + 3));
 }
 
 export function formatPrice(price: number): string {

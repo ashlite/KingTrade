@@ -1,24 +1,5 @@
 import type { SolanaToken } from './types';
 
-function makeSparkline(basePrice: number, change24h: number, seed: number): number[] {
-	const points: number[] = [];
-	const steps = 24;
-	const start = basePrice / (1 + change24h / 100);
-	let s = seed;
-	const rand = () => {
-		s = (s * 16807) % 2147483647;
-		return (s - 1) / 2147483646;
-	};
-	for (let i = 0; i < steps; i++) {
-		const progress = i / (steps - 1);
-		const trend = start + (basePrice - start) * progress;
-		const wave = (rand() - 0.48) * basePrice * 0.032 * Math.sin(progress * Math.PI + 0.3);
-		points.push(Math.max(basePrice * 0.5, trend + wave));
-	}
-	points[steps - 1] = basePrice;
-	return points;
-}
-
 export const INITIAL_TOKENS: SolanaToken[] = [
 	{
 		symbol: 'SOL',
@@ -37,7 +18,6 @@ export const INITIAL_TOKENS: SolanaToken[] = [
 		volume24h: 4_120_000_000,
 		liquidity: 682_000_000,
 		marketCap: 91_400_000_000,
-		sparkline: makeSparkline(184.62, 4.82, 11),
 		lastDirection: 'flat'
 	},
 	{
@@ -57,7 +37,6 @@ export const INITIAL_TOKENS: SolanaToken[] = [
 		volume24h: 218_500_000,
 		liquidity: 94_200_000,
 		marketCap: 1_580_000_000,
-		sparkline: makeSparkline(0.942, 6.18, 29),
 		lastDirection: 'flat'
 	},
 	{
@@ -77,7 +56,6 @@ export const INITIAL_TOKENS: SolanaToken[] = [
 		volume24h: 164_000_000,
 		liquidity: 78_600_000,
 		marketCap: 1_270_000_000,
-		sparkline: makeSparkline(4.38, -2.14, 43),
 		lastDirection: 'flat'
 	},
 	{
@@ -97,7 +75,6 @@ export const INITIAL_TOKENS: SolanaToken[] = [
 		volume24h: 512_000_000,
 		liquidity: 56_800_000,
 		marketCap: 1_870_000_000,
-		sparkline: makeSparkline(1.874, 11.45, 71),
 		lastDirection: 'flat'
 	},
 	{
@@ -117,7 +94,6 @@ export const INITIAL_TOKENS: SolanaToken[] = [
 		volume24h: 348_000_000,
 		liquidity: 41_300_000,
 		marketCap: 2_190_000_000,
-		sparkline: makeSparkline(0.00002845, 8.32, 83),
 		lastDirection: 'flat'
 	},
 	{
@@ -137,7 +113,6 @@ export const INITIAL_TOKENS: SolanaToken[] = [
 		volume24h: 72_400_000,
 		liquidity: 34_800_000,
 		marketCap: 890_000_000,
-		sparkline: makeSparkline(2.915, 3.12, 97),
 		lastDirection: 'flat'
 	},
 	{
@@ -157,7 +132,6 @@ export const INITIAL_TOKENS: SolanaToken[] = [
 		volume24h: 64_900_000,
 		liquidity: 29_100_000,
 		marketCap: 1_260_000_000,
-		sparkline: makeSparkline(0.348, -1.42, 113),
 		lastDirection: 'flat'
 	},
 	{
@@ -177,7 +151,6 @@ export const INITIAL_TOKENS: SolanaToken[] = [
 		volume24h: 53_200_000,
 		liquidity: 44_700_000,
 		marketCap: 215_000_000,
-		sparkline: makeSparkline(3.64, 2.47, 131),
 		lastDirection: 'flat'
 	},
 	{
@@ -196,7 +169,6 @@ export const INITIAL_TOKENS: SolanaToken[] = [
 		volume24h: 129_000_000,
 		liquidity: 22_900_000,
 		marketCap: 796_000_000,
-		sparkline: makeSparkline(0.812, -4.26, 151),
 		lastDirection: 'flat'
 	}
 ];

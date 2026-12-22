@@ -41,7 +41,7 @@
 
 	async function handleRefresh() {
 		refreshing = true;
-		await store.syncPricesFromApi();
+		await store.syncPricesFromApi(true);
 		setTimeout(() => (refreshing = false), 500);
 	}
 </script>

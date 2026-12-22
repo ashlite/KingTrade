@@ -28,10 +28,13 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
 	const tf: Timeframe = rawTf in BINANCE_INTERVALS ? rawTf : '15m';
 	const refPrice = Number(url.searchParams.get('price') || 0);
 
-	const token = INITIAL_TOKENS.find((t) => t.symbol === symbol) ?? INITIAL_TOKENS[0];
+	// Hanya token legacy yang punya pasangan Binance langsung; token lain memakai candle simulasi
+	// yang di-anchor ke harga live dari terminal (bukan meminjam candle SOL).
+	const legacyToken = INITIAL_TOKENS.find((t) => t.symbol === symbol);
 	const cacheKey = `${symbol}:${tf}`;
 	const now = Date.now();
-	const targetPrice = refPrice > 0 && Number.isFinite(refPrice) ? refPrice : token.price;
+	const targetPrice =
+		refPrice > 0 && Number.isFinite(refPrice) ? refPrice : (legacyToken?.price ?? 1);
 	const cached = cache.get(cacheKey);
 	const cachedLastClose = cached?.candles[cached.candles.length - 1]?.close ?? 0;
 	const priceDrifted =
@@ -43,12 +46,12 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
 		return json(cached);
 	}
 
-	if (token.binanceSymbol) {
+	if (legacyToken?.binanceSymbol) {
 		try {
 			const controller = new AbortController();
 			const timeout = setTimeout(() => controller.abort(), 5000);
 			const res = await fetch(
-				`https://api.binance.com/api/v3/klines?symbol=${token.binanceSymbol}&interval=${BINANCE_INTERVALS[tf]}&limit=160`,
+				`https://api.binance.com/api/v3/klines?symbol=${legacyToken.binanceSymbol}&interval=${BINANCE_INTERVALS[tf]}&limit=160`,
 				{ signal: controller.signal }
 			);
 			clearTimeout(timeout);
@@ -80,7 +83,11 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
 		}
 	}
 
-	const candles = generateCandles(targetPrice, tf, 160, symbol.charCodeAt(0) * 31 + tf.length * 17);
+	let symbolSeed = 0;
+	for (let index = 0; index < symbol.length; index++) {
+		symbolSeed = (symbolSeed * 31 + symbol.charCodeAt(index)) % 1_000_000;
+	}
+	const candles = generateCandles(targetPrice, tf, 160, symbolSeed + tf.length * 17 + 1);
 	const entry: CandleCacheEntry = {
 		timestamp: now,
 		source: 'simulated',

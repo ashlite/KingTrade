@@ -25,7 +25,9 @@ export const GET: RequestHandler = async ({ fetch }) => {
 		return json(cache);
 	}
 
-	const ids = INITIAL_TOKENS.map((t) => t.coingeckoId).join(',');
+	const ids = INITIAL_TOKENS.map((t) => t.coingeckoId)
+		.filter(Boolean)
+		.join(',');
 	const url = `https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(ids)}&vs_currencies=usd&include_24hr_change=true&include_24hr_vol=true&include_market_cap=true`;
 
 	try {
@@ -53,7 +55,7 @@ export const GET: RequestHandler = async ({ fetch }) => {
 
 		const prices: CachedPrices['prices'] = {};
 		for (const token of INITIAL_TOKENS) {
-			const row = data[token.coingeckoId];
+			const row = token.coingeckoId ? data[token.coingeckoId] : undefined;
 			if (row?.usd && Number.isFinite(row.usd) && row.usd > 0) {
 				prices[token.symbol] = {
 					price: row.usd,

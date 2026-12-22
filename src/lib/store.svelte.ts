@@ -41,7 +41,7 @@ export const PRIORITY_FEES: Record<PriorityTier, { label: string; solFee: number
 export const SWAP_FEE_RATE = 0.001; // 0.10% platform/router fee
 
 class TradingStore {
-	tokens = $state<SolanaToken[]>(INITIAL_TOKENS.map((t) => ({ ...t, sparkline: [...t.sparkline] })));
+	tokens = $state<SolanaToken[]>(INITIAL_TOKENS.map((t) => ({ ...t })));
 	selectedSymbol = $state<string>('SOL');
 	timeframe = $state<Timeframe>('15m');
 	favorites = $state<string[]>(['SOL', 'JUP', 'WIF', 'BONK']);
@@ -68,18 +68,21 @@ class TradingStore {
 	private tickTimer: ReturnType<typeof setInterval> | null = null;
 	private syncTimer: ReturnType<typeof setInterval> | null = null;
 	private hydrated = false;
+	private marketsSyncing = false;
+
+	tokenBySymbol = $derived(new Map(this.tokens.map((token) => [token.symbol, token])));
 
 	selectedToken = $derived(
-		this.tokens.find((t) => t.symbol === this.selectedSymbol) ?? this.tokens[0]
+		this.tokenBySymbol.get(this.selectedSymbol) ?? this.tokens[0]
 	);
 
-	solPrice = $derived(this.tokens.find((t) => t.symbol === 'SOL')?.price ?? 184.62);
+	solPrice = $derived(this.tokenBySymbol.get('SOL')?.price ?? 184.62);
 
 	positions = $derived(
 		Object.values(this.holdings)
 			.filter((h) => h.amount > 1e-8)
 			.map((h) => {
-				const token = this.tokens.find((t) => t.symbol === h.symbol);
+				const token = this.tokenBySymbol.get(h.symbol);
 				const currentPrice = token?.price ?? h.avgEntry;
 				const valueUsdc = h.amount * currentPrice;
 				const costBasis = h.amount * h.avgEntry;
@@ -187,55 +190,66 @@ class TradingStore {
 
 		this.syncTimer = setInterval(() => {
 			this.syncPricesFromApi();
-		}, 30_000);
+		}, 60_000);
 	}
 
-	async syncPricesFromApi() {
+	async syncPricesFromApi(force = false) {
+		if (this.marketsSyncing) return;
+		this.marketsSyncing = true;
 		try {
-			const res = await apiFetch('/api/prices');
+			const res = await apiFetch(`/api/markets${force ? '?refresh=1' : ''}`);
 			if (!res.ok) throw new Error('API error');
 			const data = (await res.json()) as {
 				source: 'live' | 'fallback';
 				timestamp: number;
-				prices: Record<
-					string,
-					{ price: number; change24h: number; volume24h: number; marketCap: number }
-				>;
+				fetchedAt?: number;
+				tokens?: SolanaToken[];
 			};
-			for (const token of this.tokens) {
-				const live = data.prices[token.symbol];
-				if (live && live.price > 0) {
-					token.prevPrice = token.price;
-					const jumped =
-						token.prevPrice > 0 && Math.abs(live.price - token.prevPrice) / token.prevPrice > 0.1;
-					token.price = live.price;
-					token.change24h = live.change24h;
-					token.volume24h = live.volume24h;
-					token.marketCap = live.marketCap;
-					if (jumped) {
-						token.high24h = live.price * 1.028;
-						token.low24h = live.price * 0.972;
-						token.sparkline = token.sparkline.map((v) => v * (live.price / token.prevPrice));
-					} else {
-						token.high24h = Math.max(token.high24h, live.price * 1.015);
-						token.low24h = Math.min(token.low24h, live.price * 0.985);
-					}
-					token.lastDirection =
-						live.price > token.prevPrice ? 'up' : live.price < token.prevPrice ? 'down' : 'flat';
-				}
+			if (!Array.isArray(data.tokens) || data.tokens.length === 0) {
+				throw new Error('Empty market list');
+			}
+
+			const previousBySymbol = new Map(this.tokens.map((token) => [token.symbol, token]));
+			const nextTokens: SolanaToken[] = data.tokens.map((token) => {
+				const previous = previousBySymbol.get(token.symbol);
+				const prevPrice = previous?.price ?? token.prevPrice ?? token.price;
+				return {
+					...token,
+					prevPrice,
+					lastDirection:
+						token.price > prevPrice ? 'up' : token.price < prevPrice ? 'down' : 'flat'
+				};
+			});
+
+			this.tokens = nextTokens;
+			if (!nextTokens.some((token) => token.symbol === this.selectedSymbol)) {
+				this.selectedSymbol =
+					nextTokens.find((token) => token.symbol === 'SOL')?.symbol ?? nextTokens[0].symbol;
+				this.saveToStorage();
 			}
 			this.feedStatus = data.source === 'live' ? 'live' : 'simulated';
-			this.lastSyncAt = Date.now();
+			this.lastSyncAt = data.fetchedAt ?? data.timestamp ?? Date.now();
 			this.checkLimitOrders();
 		} catch {
 			this.feedStatus = 'simulated';
+		} finally {
+			this.marketsSyncing = false;
 		}
 	}
 
 	private applyMicroTicks() {
 		this.tps = Math.max(2600, Math.min(5400, Math.round(this.tps + (Math.random() - 0.49) * 240)));
 
+		// Hanya token yang relevan (terpilih, dipegang, order terbuka, dan 40 market cap teratas)
+		// yang di-tick agar daftar ribuan token tetap ringan.
+		const tracked = new Set<string>([this.selectedSymbol]);
+		for (const holding of Object.values(this.holdings)) tracked.add(holding.symbol);
+		for (const order of this.openOrders) tracked.add(order.symbol);
+		const topCount = Math.min(40, this.tokens.length);
+		for (let index = 0; index < topCount; index++) tracked.add(this.tokens[index].symbol);
+
 		for (const token of this.tokens) {
+			if (!tracked.has(token.symbol)) continue;
 			const vol = token.category === 'Meme' ? 0.0028 : token.category === 'L1' ? 0.0014 : 0.002;
 			const delta = (Math.random() - 0.495) * vol;
 			const nextPrice = Math.max(token.price * 0.001, token.price * (1 + delta));
@@ -244,7 +258,6 @@ class TradingStore {
 			token.lastDirection = nextPrice > token.prevPrice ? 'up' : nextPrice < token.prevPrice ? 'down' : 'flat';
 			if (nextPrice > token.high24h) token.high24h = nextPrice;
 			if (nextPrice < token.low24h) token.low24h = nextPrice;
-			token.sparkline = [...token.sparkline.slice(1), nextPrice];
 		}
 
 		this.checkLimitOrders();
