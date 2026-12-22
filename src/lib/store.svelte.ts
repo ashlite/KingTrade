@@ -13,8 +13,11 @@ import type {
 } from './types';
 import { formatPrice, formatQty, formatUsdc, generateFakeTxSignature, shortenAddress } from './market';
 import { apiFetch } from './api.ts';
+import { CloudStateSync } from './cloudState.svelte.ts';
+import { authStore } from './auth.svelte.ts';
 
 const STORAGE_KEY = 'king-trade-solana-v1';
+const VALID_TIMEFRAMES: Timeframe[] = ['1m', '5m', '15m', '1h', '4h', '1d'];
 
 interface PersistedState {
 	usdcBalance: number;
@@ -69,6 +72,8 @@ class TradingStore {
 	private syncTimer: ReturnType<typeof setInterval> | null = null;
 	private hydrated = false;
 	private marketsSyncing = false;
+	private cloudSync: CloudStateSync | null = null;
+	private uid = 'local';
 
 	tokenBySymbol = $derived(new Map(this.tokens.map((token) => [token.symbol, token])));
 
@@ -122,9 +127,21 @@ class TradingStore {
 	init() {
 		if (this.hydrated || typeof window === 'undefined') return;
 		this.hydrated = true;
+		this.uid = authStore.user?.uid ?? 'local';
 		this.loadFromStorage();
+		this.cloudSync = new CloudStateSync({
+			section: 'trading',
+			namespace: this.uid,
+			getPayload: () => this.serializeState() as unknown as Record<string, unknown>,
+			applyPayload: (data) => this.applyRemoteState(data)
+		});
+		this.cloudSync.init();
 		this.syncPricesFromApi();
 		this.startLoops();
+	}
+
+	private storageKey(): string {
+		return `${STORAGE_KEY}:${this.uid}`;
 	}
 
 	destroy() {
@@ -134,53 +151,83 @@ class TradingStore {
 		this.syncTimer = null;
 	}
 
+	/** Paksa sinkronisasi state trading dengan cloud (dipakai tombol sinkron manual). */
+	async syncCloudNow(): Promise<void> {
+		if (!this.hydrated && typeof window !== 'undefined') this.init();
+		await this.cloudSync?.whenReady();
+		await this.cloudSync?.flush();
+	}
+
+	private serializeState(): PersistedState {
+		return {
+			usdcBalance: this.usdcBalance,
+			holdings: this.holdings,
+			openOrders: this.openOrders,
+			trades: this.trades.slice(0, 100),
+			favorites: this.favorites,
+			selectedSymbol: this.selectedSymbol,
+			timeframe: this.timeframe
+		};
+	}
+
+	private applyPersistedData(parsed: Partial<PersistedState>): void {
+		if (typeof parsed.usdcBalance === 'number' && Number.isFinite(parsed.usdcBalance)) {
+			this.usdcBalance = parsed.usdcBalance;
+		}
+		if (parsed.holdings && typeof parsed.holdings === 'object' && !Array.isArray(parsed.holdings)) {
+			this.holdings = parsed.holdings;
+		}
+		if (Array.isArray(parsed.openOrders)) {
+			this.openOrders = parsed.openOrders;
+		}
+		if (Array.isArray(parsed.trades)) {
+			this.trades = parsed.trades;
+		}
+		if (Array.isArray(parsed.favorites)) {
+			this.favorites = parsed.favorites.filter((item): item is string => typeof item === 'string');
+		}
+		if (typeof parsed.selectedSymbol === 'string' && parsed.selectedSymbol.trim()) {
+			this.selectedSymbol = parsed.selectedSymbol;
+		}
+		if (parsed.timeframe && VALID_TIMEFRAMES.includes(parsed.timeframe)) {
+			this.timeframe = parsed.timeframe;
+		}
+	}
+
+	private applyRemoteState(data: Record<string, unknown>): void {
+		this.applyPersistedData(data as Partial<PersistedState>);
+		this.saveToStorage({ skipCloud: true });
+	}
+
 	private loadFromStorage() {
 		try {
-			const raw = localStorage.getItem(STORAGE_KEY);
+			const key = this.storageKey();
+			let raw = localStorage.getItem(key);
+			// Migrasi sekali dari kunci global versi lama ke cache milik akun yang sedang login.
+			if (!raw) {
+				const legacy = localStorage.getItem(STORAGE_KEY);
+				if (legacy) {
+					raw = legacy;
+					localStorage.setItem(key, legacy);
+					localStorage.removeItem(STORAGE_KEY);
+				}
+			}
 			if (!raw) return;
 			const parsed = JSON.parse(raw) as Partial<PersistedState>;
-			if (typeof parsed.usdcBalance === 'number' && Number.isFinite(parsed.usdcBalance)) {
-				this.usdcBalance = parsed.usdcBalance;
-			}
-			if (parsed.holdings && typeof parsed.holdings === 'object') {
-				this.holdings = parsed.holdings;
-			}
-			if (Array.isArray(parsed.openOrders)) {
-				this.openOrders = parsed.openOrders;
-			}
-			if (Array.isArray(parsed.trades)) {
-				this.trades = parsed.trades;
-			}
-			if (Array.isArray(parsed.favorites)) {
-				this.favorites = parsed.favorites;
-			}
-			if (parsed.selectedSymbol && this.tokens.some((t) => t.symbol === parsed.selectedSymbol)) {
-				this.selectedSymbol = parsed.selectedSymbol;
-			}
-			if (parsed.timeframe) {
-				this.timeframe = parsed.timeframe;
-			}
+			this.applyPersistedData(parsed);
 		} catch {
 			// Ignore corrupt localStorage
 		}
 	}
 
-	private saveToStorage() {
+	private saveToStorage(options: { skipCloud?: boolean } = {}) {
 		if (typeof window === 'undefined') return;
 		try {
-			const payload: PersistedState = {
-				usdcBalance: this.usdcBalance,
-				holdings: this.holdings,
-				openOrders: this.openOrders,
-				trades: this.trades.slice(0, 100),
-				favorites: this.favorites,
-				selectedSymbol: this.selectedSymbol,
-				timeframe: this.timeframe
-			};
-			localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+			localStorage.setItem(this.storageKey(), JSON.stringify(this.serializeState()));
 		} catch {
 			// Ignore quota errors
 		}
+		if (!options.skipCloud) this.cloudSync?.markLocalChange();
 	}
 
 	private startLoops() {

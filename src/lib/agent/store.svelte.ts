@@ -25,8 +25,11 @@ import type {
 } from './types.ts';
 import { formatPrice, formatUsdc } from '#lib/market.ts';
 import { apiFetch, readApiError } from '#lib/api.ts';
+import { CloudStateSync } from '#lib/cloudState.svelte.ts';
+import { authStore } from '#lib/auth.svelte.ts';
 
 const AGENT_STORAGE_KEY = 'king-trade-agent-v1';
+const VALID_ROUTING_PRESETS: RoutingPreset[] = ['hemat', 'seimbang', 'pro', 'kustom'];
 
 interface PersistedAgentState {
 	autoTraderEnabled: boolean;
@@ -74,6 +77,8 @@ class AgentStore {
 	reviewingWeekly = $state(false);
 
 	private hydrated = false;
+	private cloudSync: CloudStateSync | null = null;
+	private uid = 'local';
 
 	activePlaybook = $derived(
 		this.playbooks.find((p) => p.version === this.activePlaybookVersion) ?? this.playbooks[0]
@@ -88,53 +93,112 @@ class AgentStore {
 	init() {
 		if (this.hydrated || typeof window === 'undefined') return;
 		this.hydrated = true;
+		this.uid = authStore.user?.uid ?? 'local';
 		this.loadFromStorage();
-		this.fetchModels();
+		this.cloudSync = new CloudStateSync({
+			section: 'agent',
+			namespace: this.uid,
+			getPayload: () => this.serializeState() as unknown as Record<string, unknown>,
+			applyPayload: (data) => this.applyRemoteState(data)
+		});
+		this.cloudSync.init();
+		void this.bootstrapAfterCloud();
+	}
+
+	private storageKey(): string {
+		return `${AGENT_STORAGE_KEY}:${this.uid}`;
+	}
+
+	private async bootstrapAfterCloud(): Promise<void> {
+		// Tunggu state cloud diterapkan/diputuskan dulu agar katalog model tidak menimpa
+		// konfigurasi kustom milik pengguna dari perangkat lain.
+		await this.cloudSync?.whenReady();
+		await this.fetchModels();
+	}
+
+	/** Paksa sinkronisasi state agen dengan cloud (dipakai tombol sinkron manual). */
+	async syncCloudNow(): Promise<void> {
+		if (!this.hydrated && typeof window !== 'undefined') this.init();
+		await this.cloudSync?.whenReady();
+		await this.cloudSync?.flush();
+	}
+
+	private serializeState(): PersistedAgentState {
+		return {
+			autoTraderEnabled: this.autoTraderEnabled,
+			routingPreset: this.routingPreset,
+			moduleConfigs: this.moduleConfigs,
+			automation: this.automation,
+			guardrails: this.guardrails,
+			whales: this.whales,
+			whaleSignals: this.whaleSignals.slice(0, 30),
+			opportunities: this.opportunities.slice(0, 20),
+			debateRuns: this.debateRuns.slice(0, 40),
+			playbooks: this.playbooks.slice(0, 20),
+			activePlaybookVersion: this.activePlaybookVersion,
+			weeklyReviews: this.weeklyReviews.slice(0, 12)
+		};
+	}
+
+	private applyPersistedData(p: Partial<PersistedAgentState>): void {
+		if (typeof p.autoTraderEnabled === 'boolean') this.autoTraderEnabled = p.autoTraderEnabled;
+		if (p.routingPreset && VALID_ROUTING_PRESETS.includes(p.routingPreset)) {
+			this.routingPreset = p.routingPreset;
+		}
+		if (p.moduleConfigs && typeof p.moduleConfigs === 'object' && !Array.isArray(p.moduleConfigs)) {
+			this.moduleConfigs = { ...structuredClone(ROUTING_PRESETS.seimbang), ...p.moduleConfigs };
+		}
+		if (p.automation && typeof p.automation === 'object') {
+			this.automation = { ...DEFAULT_AUTOMATION, ...p.automation };
+		}
+		if (p.guardrails && typeof p.guardrails === 'object') {
+			this.guardrails = { ...DEFAULT_GUARDRAILS, ...p.guardrails };
+		}
+		if (Array.isArray(p.whales)) this.whales = p.whales;
+		if (Array.isArray(p.whaleSignals)) this.whaleSignals = p.whaleSignals;
+		if (Array.isArray(p.opportunities)) this.opportunities = p.opportunities;
+		if (Array.isArray(p.debateRuns)) this.debateRuns = p.debateRuns;
+		if (Array.isArray(p.playbooks) && p.playbooks.length > 0) this.playbooks = p.playbooks;
+		if (typeof p.activePlaybookVersion === 'number') {
+			this.activePlaybookVersion = p.activePlaybookVersion;
+		}
+		if (Array.isArray(p.weeklyReviews)) this.weeklyReviews = p.weeklyReviews;
+	}
+
+	private applyRemoteState(data: Record<string, unknown>): void {
+		this.applyPersistedData(data as Partial<PersistedAgentState>);
+		this.save({ skipCloud: true });
 	}
 
 	private loadFromStorage() {
 		try {
-			const raw = localStorage.getItem(AGENT_STORAGE_KEY);
+			const key = this.storageKey();
+			let raw = localStorage.getItem(key);
+			// Migrasi sekali dari kunci global versi lama ke cache milik akun yang sedang login.
+			if (!raw) {
+				const legacy = localStorage.getItem(AGENT_STORAGE_KEY);
+				if (legacy) {
+					raw = legacy;
+					localStorage.setItem(key, legacy);
+					localStorage.removeItem(AGENT_STORAGE_KEY);
+				}
+			}
 			if (!raw) return;
 			const p = JSON.parse(raw) as Partial<PersistedAgentState>;
-			if (typeof p.autoTraderEnabled === 'boolean') this.autoTraderEnabled = p.autoTraderEnabled;
-			if (p.routingPreset) this.routingPreset = p.routingPreset;
-			if (p.moduleConfigs) this.moduleConfigs = { ...structuredClone(ROUTING_PRESETS.seimbang), ...p.moduleConfigs };
-			if (p.automation) this.automation = { ...DEFAULT_AUTOMATION, ...p.automation };
-			if (p.guardrails) this.guardrails = { ...DEFAULT_GUARDRAILS, ...p.guardrails };
-			if (Array.isArray(p.whales) && p.whales.length > 0) this.whales = p.whales;
-			if (Array.isArray(p.whaleSignals)) this.whaleSignals = p.whaleSignals;
-			if (Array.isArray(p.opportunities)) this.opportunities = p.opportunities;
-			if (Array.isArray(p.debateRuns)) this.debateRuns = p.debateRuns;
-			if (Array.isArray(p.playbooks) && p.playbooks.length > 0) this.playbooks = p.playbooks;
-			if (typeof p.activePlaybookVersion === 'number') this.activePlaybookVersion = p.activePlaybookVersion;
-			if (Array.isArray(p.weeklyReviews)) this.weeklyReviews = p.weeklyReviews;
+			this.applyPersistedData(p);
 		} catch {
 			// Ignore corrupt localStorage
 		}
 	}
 
-	save() {
+	save(options: { skipCloud?: boolean } = {}) {
 		if (typeof window === 'undefined') return;
 		try {
-			const payload: PersistedAgentState = {
-				autoTraderEnabled: this.autoTraderEnabled,
-				routingPreset: this.routingPreset,
-				moduleConfigs: this.moduleConfigs,
-				automation: this.automation,
-				guardrails: this.guardrails,
-				whales: this.whales,
-				whaleSignals: this.whaleSignals.slice(0, 30),
-				opportunities: this.opportunities.slice(0, 20),
-				debateRuns: this.debateRuns.slice(0, 40),
-				playbooks: this.playbooks.slice(0, 20),
-				activePlaybookVersion: this.activePlaybookVersion,
-				weeklyReviews: this.weeklyReviews.slice(0, 12)
-			};
-			localStorage.setItem(AGENT_STORAGE_KEY, JSON.stringify(payload));
+			localStorage.setItem(this.storageKey(), JSON.stringify(this.serializeState()));
 		} catch {
 			// Ignore quota errors
 		}
+		if (!options.skipCloud) this.cloudSync?.markLocalChange();
 	}
 
 	async fetchModels(force = false) {
@@ -159,7 +223,8 @@ class AgentStore {
 				// Preset selalu mengikuti katalog terkini; konfigurasi kustom pengguna dibiarkan apa adanya.
 				if (this.routingPreset !== 'kustom') {
 					this.moduleConfigs = buildRoutingPreset(this.routingPreset, this.availableModels);
-					this.save();
+					// Cukup simpan sebagai cache lokal; perangkat lain juga membangun ulang preset dari katalog.
+					this.save({ skipCloud: true });
 				}
 			}
 		} catch {
