@@ -3,6 +3,12 @@
 		{
 			"version": "Unreleased",
 			"date": null,
+			"title": "",
+			"changes": []
+		},
+		{
+			"version": "1.0.0",
+			"date": "2026-12-22",
 			"title": "Rilis publik pertama King Trade: terminal trading Solana Mode Paper Trading lengkap dengan AI Trading Room multi-agen.",
 			"changes": [
 				{

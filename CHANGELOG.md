@@ -6,6 +6,8 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-22
+
 Rilis publik pertama King Trade: terminal trading Solana Mode Paper Trading lengkap dengan AI Trading Room multi-agen.
 
 ### Ditambahkan
