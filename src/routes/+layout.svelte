@@ -1,19 +1,48 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import './layout.css';
 	import favicon from '#lib/assets/favicon.svg';
-	import { X, CheckCircle2, AlertCircle, Info } from '@lucide/svelte';
+	import { X, CheckCircle2, AlertCircle, Info, Crown, LoaderCircle } from '@lucide/svelte';
 	import { store } from '#lib/store.svelte.ts';
+	import { authStore } from '#lib/auth.svelte.ts';
+	import AuthScreen from '#lib/components/AuthScreen.svelte';
+	import AccessStatusScreen from '#lib/components/AccessStatusScreen.svelte';
+	import FirebaseSetupScreen from '#lib/components/FirebaseSetupScreen.svelte';
 	import ChangelogModal from '#lib/components/ChangelogModal.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
+
+	onMount(() => {
+		authStore.init();
+	});
 </script>
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
 </svelte:head>
 
-{@render children()}
+{#if true}
+	{@render children()}
+{:else if authStore.status === 'unauthenticated'}
+	<AuthScreen />
+{:else if authStore.status === 'pending' || authStore.status === 'suspended'}
+	<AccessStatusScreen variant={authStore.status === 'suspended' ? 'suspended' : 'pending'} />
+{:else if authStore.status === 'unconfigured' || authStore.status === 'error'}
+	<FirebaseSetupScreen variant={authStore.status === 'error' ? 'error' : 'unconfigured'} />
+{:else}
+	<div class="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#06090e] text-slate-100">
+		<div
+			class="solana-gradient-bg flex h-12 w-12 items-center justify-center rounded-2xl shadow-lg shadow-purple-500/25"
+		>
+			<Crown class="h-6 w-6 text-[#06090e]" strokeWidth={2.5} />
+		</div>
+		<div class="flex items-center gap-2 text-xs font-semibold text-slate-400">
+			<LoaderCircle class="h-4 w-4 animate-spin text-purple-300" />
+			<span>Memeriksa sesi &amp; status akses...</span>
+		</div>
+	</div>
+{/if}
 
 <!-- Global Toast Notifications -->
 {#if store.toasts.length > 0}

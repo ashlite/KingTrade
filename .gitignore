@@ -19,6 +19,12 @@ Thumbs.db
 !.env.example
 !.env.test
 
+# Firebase / Google service account keys (jangan pernah commit!)
+.firebase/
+*service-account*.json
+serviceAccountKey*.json
+firebase-adminsdk*.json
+
 # Vite
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*

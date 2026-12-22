@@ -23,6 +23,7 @@ import type {
 	WhaleWallet
 } from './types.ts';
 import { formatPrice, formatUsdc } from '#lib/market.ts';
+import { apiFetch, readApiError } from '#lib/api.ts';
 
 const AGENT_STORAGE_KEY = 'king-trade-agent-v1';
 
@@ -134,7 +135,7 @@ class AgentStore {
 
 	async fetchModels() {
 		try {
-			const res = await fetch('/api/agent/models');
+			const res = await apiFetch('/api/agent/models');
 			if (!res.ok) return;
 			const data = (await res.json()) as {
 				configured: boolean;
@@ -215,7 +216,7 @@ class AgentStore {
 	async runOpportunityScan() {
 		this.scanning = true;
 		try {
-			const res = await fetch('/api/agent/scan-opportunities', {
+			const res = await apiFetch('/api/agent/scan-opportunities', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -232,7 +233,17 @@ class AgentStore {
 					minOpportunityScore: this.automation.minOpportunityScore
 				})
 			});
-			if (!res.ok) throw new Error('Scan gagal');
+			if (!res.ok) {
+				const err = await readApiError(res, 'Scan gagal. Coba lagi nanti.');
+				store.addToast(
+					'error',
+					err.code === 'AI_RUN_LIMIT' || err.code === 'AI_COST_LIMIT'
+						? 'Kuota AI harian habis'
+						: 'Gagal memindai peluang pasar',
+					err.error
+				);
+				return;
+			}
 			const data = (await res.json()) as {
 				candidates: OpportunityCandidate[];
 				source: 'live' | 'simulated';
@@ -332,7 +343,7 @@ class AgentStore {
 	async analyzeWallet(address: string) {
 		this.analyzingWallet = true;
 		try {
-			const res = await fetch('/api/agent/analyze-wallet', {
+			const res = await apiFetch('/api/agent/analyze-wallet', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -363,7 +374,7 @@ class AgentStore {
 		const token = store.tokens.find((t) => t.symbol === symbol) ?? store.selectedToken;
 		this.debating = true;
 		try {
-			const res = await fetch('/api/agent/debate-trade', {
+			const res = await apiFetch('/api/agent/debate-trade', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -385,7 +396,17 @@ class AgentStore {
 					openPositionsCount: store.positions.length
 				})
 			});
-			if (!res.ok) throw new Error('Debate failed');
+			if (!res.ok) {
+				const err = await readApiError(res, 'Debat gagal dijalankan. Coba lagi nanti.');
+				store.addToast(
+					'error',
+					err.code === 'AI_RUN_LIMIT' || err.code === 'AI_COST_LIMIT'
+						? 'Kuota AI harian habis'
+						: 'Gagal menjalankan diskusi multi-agen',
+					err.error
+				);
+				return null;
+			}
 			const run = (await res.json()) as DebateRun;
 
 			this.debateRuns = [run, ...this.debateRuns].slice(0, 40);
@@ -456,7 +477,7 @@ class AgentStore {
 	async runWeeklyReview() {
 		this.reviewingWeekly = true;
 		try {
-			const res = await fetch('/api/agent/weekly-review', {
+			const res = await apiFetch('/api/agent/weekly-review', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -480,7 +501,17 @@ class AgentStore {
 					moduleConfig: this.moduleConfigs.weekly_retrospective
 				})
 			});
-			if (!res.ok) throw new Error('Weekly review failed');
+			if (!res.ok) {
+				const err = await readApiError(res, 'Review mingguan gagal dijalankan.');
+				store.addToast(
+					'error',
+					err.code === 'AI_RUN_LIMIT' || err.code === 'AI_COST_LIMIT'
+						? 'Kuota AI harian habis'
+						: 'Gagal menjalankan introspeksi mingguan',
+					err.error
+				);
+				return null;
+			}
 			const report = (await res.json()) as WeeklyReviewReport;
 			this.weeklyReviews = [report, ...this.weeklyReviews].slice(0, 12);
 

@@ -12,6 +12,7 @@
 		type UTCTimestamp
 	} from 'lightweight-charts';
 	import { store } from '#lib/store.svelte.ts';
+	import { apiFetch } from '#lib/api.ts';
 	import { computeSMA, formatPrice, formatQty, getPriceDecimals, getTimeframeSeconds } from '#lib/market.ts';
 	import type { CandlePoint, Timeframe } from '#lib/types.ts';
 
@@ -190,7 +191,7 @@
 	async function loadCandles(symbol: string, tf: Timeframe, refPrice: number) {
 		loading = true;
 		try {
-			const res = await fetch(`/api/candles?symbol=${encodeURIComponent(symbol)}&tf=${tf}&price=${refPrice}`);
+			const res = await apiFetch(`/api/candles?symbol=${encodeURIComponent(symbol)}&tf=${tf}&price=${refPrice}`);
 			if (!res.ok) throw new Error('Candle fetch error');
 			const payload = (await res.json()) as {
 				source: 'live' | 'simulated';

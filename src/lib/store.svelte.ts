@@ -12,6 +12,7 @@ import type {
 	WalletState
 } from './types';
 import { formatPrice, formatQty, formatUsdc, generateFakeTxSignature, shortenAddress } from './market';
+import { apiFetch } from './api.ts';
 
 const STORAGE_KEY = 'king-trade-solana-v1';
 
@@ -191,7 +192,7 @@ class TradingStore {
 
 	async syncPricesFromApi() {
 		try {
-			const res = await fetch('/api/prices');
+			const res = await apiFetch('/api/prices');
 			if (!res.ok) throw new Error('API error');
 			const data = (await res.json()) as {
 				source: 'live' | 'fallback';
