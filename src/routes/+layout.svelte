@@ -3,6 +3,7 @@
 	import favicon from '#lib/assets/favicon.svg';
 	import { X, CheckCircle2, AlertCircle, Info } from '@lucide/svelte';
 	import { store } from '#lib/store.svelte.ts';
+	import ChangelogModal from '#lib/components/ChangelogModal.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
@@ -48,3 +49,5 @@
 		{/each}
 	</div>
 {/if}
+
+<ChangelogModal />

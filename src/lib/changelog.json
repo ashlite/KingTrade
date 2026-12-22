@@ -1,0 +1,55 @@
+{
+	"entries": [
+		{
+			"version": "Unreleased",
+			"date": null,
+			"title": "Rilis publik pertama King Trade: terminal trading Solana Mode Paper Trading lengkap dengan AI Trading Room multi-agen.",
+			"changes": [
+				{
+					"type": "added",
+					"text": "Terminal trading Solana Mode Paper Trading dengan watchlist 9 token (SOL, JUP, RAY, WIF, BONK, JTO, PYTH, ORCA, POPCAT), pencarian, filter kategori, favorit, dan sparkline."
+				},
+				{
+					"type": "added",
+					"text": "Grafik candlestick real-time dengan timeframe 1m–1H, histogram volume, indikator MA(7/25), readout OHLCV, serta fallback data deterministik saat API eksternal tidak tersedia."
+				},
+				{
+					"type": "added",
+					"text": "Trade Panel Market & Limit dengan pengaturan slippage, biaya prioritas (Normal, Cepat, Turbo), estimasi output, Order Book interaktif, dan feed transaksi terbaru."
+				},
+				{
+					"type": "added",
+					"text": "Portofolio Paper Trading bersaldo awal 10,000 USDC, 12.5 SOL, dan 850 JUP lengkap dengan posisi, average entry, unrealized/realized PnL, order terbuka, riwayat transaksi, dan Reset Demo."
+				},
+				{
+					"type": "added",
+					"text": "Modal dompet Solana (Paper Trading Wallet, Phantom, Solflare, Backpack) dan persistensi state trading di localStorage."
+				},
+				{
+					"type": "added",
+					"text": "Halaman AI Trading Room (/agent) dengan 10 modul agen OpenRouter: pemindai peluang harian, Whale Tracker, analisa wallet, debat Bull/Bear/Chair, guardrails risiko, auto-paper trading, dan introspeksi mingguan dengan Playbook berversi."
+				},
+				{
+					"type": "added",
+					"text": "Endpoint API internal untuk harga, candle, katalog model OpenRouter, scan peluang, analisa wallet, debat trade, dan review mingguan."
+				},
+				{
+					"type": "added",
+					"text": "Dukungan deployment mandiri melalui Dockerfile multi-stage, docker-compose.yml, dan .env.example, serta dokumentasi PRD, arsitektur, dan desain agen AI."
+				},
+				{
+					"type": "added",
+					"text": "Indikator versi aplikasi di navigasi atas dan modal Versi & Changelog yang menampilkan riwayat rilis langsung di dalam aplikasi."
+				},
+				{
+					"type": "added",
+					"text": "Alur kerja Git: panduan docs/GIT_WORKFLOW.md, template pesan commit (.gitmessage), hook validasi commit (.githooks/commit-msg), dan skrip rilis (bun run release)."
+				},
+				{
+					"type": "security",
+					"text": "Mode Paper Trading aktif secara default; aplikasi tidak menyimpan private key maupun seed phrase dan seluruh transaksi berjalan dengan saldo virtual."
+				}
+			]
+		}
+	]
+}

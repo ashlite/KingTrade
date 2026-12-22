@@ -1,8 +1,10 @@
 <script lang="ts">
-	import { Crown, Wallet, Activity, RefreshCw, ShieldCheck, Bot, LineChart } from '@lucide/svelte';
+	import { Crown, Wallet, Activity, RefreshCw, ShieldCheck, Bot, LineChart, History } from '@lucide/svelte';
 	import { page } from '$app/state';
 	import { store } from '#lib/store.svelte.ts';
 	import { agentStore } from '#lib/agent/store.svelte.ts';
+	import { APP_VERSION } from '#lib/changelog.ts';
+	import { openChangelog } from '#lib/changelog.svelte.ts';
 	import { formatUsdc, shortenAddress } from '#lib/market.ts';
 
 	let refreshing = $state(false);
@@ -102,6 +104,17 @@
 				</span>
 			</div>
 		</div>
+
+		<!-- Version & Changelog -->
+		<button
+			onclick={openChangelog}
+			title="Lihat versi aplikasi & changelog"
+			aria-label="Versi {APP_VERSION} — buka changelog aplikasi"
+			class="flex h-8.5 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-800 bg-[#0d131c] px-2.5 font-mono text-[11px] font-bold text-slate-300 transition hover:border-purple-500/45 hover:text-white"
+		>
+			<History class="h-3.5 w-3.5 text-purple-300" />
+			<span>v{APP_VERSION}</span>
+		</button>
 
 		<!-- Live Status Mobile + Refresh -->
 		<button
