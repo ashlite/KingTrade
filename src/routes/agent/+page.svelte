@@ -17,15 +17,17 @@
 		RotateCcw,
 		Power,
 		Waves,
-		Sparkles
+		Sparkles,
+		RefreshCw
 	} from '@lucide/svelte';
 	import TopNav from '#lib/components/TopNav.svelte';
+	import ModelSelect from '#lib/components/ModelSelect.svelte';
 	import { store } from '#lib/store.svelte.ts';
 	import { agentStore } from '#lib/agent/store.svelte.ts';
 	import { authStore } from '#lib/auth.svelte.ts';
 	import { AGENT_MODULES, SAMPLE_WALLETS } from '#lib/agent/defaults.ts';
 	import { formatCompact, formatPercent, formatPrice, formatTimeAgo, formatUsdc, shortenAddress } from '#lib/market.ts';
-	import type { AgentExecutionMode, AgentModuleId, RoutingPreset } from '#lib/agent/types.ts';
+	import type { AgentExecutionMode, RoutingPreset } from '#lib/agent/types.ts';
 
 	type TabKey = 'opportunities' | 'wallet' | 'debate' | 'weekly' | 'settings';
 	let activeTab = $state<TabKey>('opportunities');
@@ -764,17 +766,43 @@
 			<div class="grid gap-4 lg:grid-cols-[1.5fr_0.9fr]">
 				<!-- Per-Module Model Routing -->
 				<section class="rounded-2xl border border-slate-800/80 bg-[#0b1017] p-4">
-					<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+					<div class="mb-3 flex flex-wrap items-start justify-between gap-2">
 						<div>
 							<h2 class="text-sm font-bold text-white">Routing Model OpenRouter (10 Modul AI)</h2>
-							<p class="text-[11px] text-slate-400">
-								Katalog: {agentStore.availableModels.length} model ({agentStore.modelsSource})
+							<p class="mt-0.5 text-[11px] text-slate-400">
+								Katalog: <span class="font-semibold text-slate-200">{agentStore.availableModels.length} model</span>
+								<span class="text-slate-600">·</span>
+								{agentStore.modelsSource === 'live'
+									? 'OpenRouter API (cache 30 menit)'
+									: 'daftar fallback lokal'}
+								{#if agentStore.modelsUpdatedAt}
+									<span class="text-slate-600">·</span>
+									diperbarui {formatTimeAgo(agentStore.modelsUpdatedAt)}
+								{/if}
+								{#if agentStore.modelsStale}
+									<span class="text-slate-600">·</span>
+									<span class="text-amber-400">gagal refresh, memakai cache terakhir</span>
+								{/if}
 							</p>
 						</div>
-						<div class="flex items-center gap-1.5">
+						<div class="flex flex-wrap items-center gap-1.5">
+							<button
+								type="button"
+								onclick={() => agentStore.fetchModels(true)}
+								disabled={agentStore.modelsRefreshing}
+								title="Ambil ulang daftar model terbaru dari OpenRouter API"
+								class="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/60 px-2.5 py-1 text-[11px] font-bold text-slate-300 transition hover:border-purple-500/45 hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
+							>
+								<RefreshCw
+									class="h-3 w-3 {agentStore.modelsRefreshing ? 'animate-spin text-emerald-400' : ''}"
+								/>
+								<span>{agentStore.modelsRefreshing ? 'Memuat...' : 'Refresh katalog'}</span>
+							</button>
 							{#each ['hemat', 'seimbang', 'pro'] as preset (preset)}
 								<button
+									type="button"
 									onclick={() => agentStore.applyPreset(preset as Exclude<RoutingPreset, 'kustom'>)}
+									title="Terapkan preset {preset} memakai model dari katalog terkini"
 									class="cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold capitalize transition {agentStore.routingPreset === preset
 										? 'bg-purple-500/25 text-purple-200 ring-1 ring-purple-500/50'
 										: 'bg-slate-800 text-slate-400 hover:text-white'}"
@@ -784,6 +812,11 @@
 							{/each}
 						</div>
 					</div>
+
+					<p class="mb-3 text-[10px] text-slate-500">
+						Klik kolom Model Utama atau Fallback untuk membuka daftar model yang dapat dicari (nama, provider,
+						atau ID). Preset hemat/seimbang/pro otomatis memilih model yang tersedia di katalog terkini.
+					</p>
 
 					<div class="space-y-2">
 						{#each AGENT_MODULES as mod (mod.id)}
@@ -798,30 +831,23 @@
 
 								<div>
 									<label for="m-{mod.id}" class="mb-0.5 block text-[9px] text-slate-500 uppercase">Model Utama</label>
-									<select
+									<ModelSelect
 										id="m-{mod.id}"
 										value={agentStore.moduleConfigs[mod.id].model}
-										onchange={(e) => agentStore.updateModuleModel(mod.id as AgentModuleId, { model: e.currentTarget.value })}
-										class="h-8 w-full rounded-lg border border-slate-800 bg-[#06090e] px-2 font-mono text-[10px] text-slate-100 outline-none"
-									>
-										{#each agentStore.availableModels as m (m.id)}
-											<option value={m.id}>{m.id}</option>
-										{/each}
-									</select>
+										models={agentStore.availableModels}
+										onselect={(model) => agentStore.updateModuleModel(mod.id, { model })}
+									/>
 								</div>
 
 								<div>
 									<label for="f-{mod.id}" class="mb-0.5 block text-[9px] text-slate-500 uppercase">Fallback</label>
-									<select
+									<ModelSelect
 										id="f-{mod.id}"
 										value={agentStore.moduleConfigs[mod.id].fallback}
-										onchange={(e) => agentStore.updateModuleModel(mod.id as AgentModuleId, { fallback: e.currentTarget.value })}
-										class="h-8 w-full rounded-lg border border-slate-800 bg-[#06090e] px-2 font-mono text-[10px] text-slate-300 outline-none"
-									>
-										{#each agentStore.availableModels as m (m.id)}
-											<option value={m.id}>{m.id}</option>
-										{/each}
-									</select>
+										models={agentStore.availableModels}
+										tone="fallback"
+										onselect={(fallback) => agentStore.updateModuleModel(mod.id, { fallback })}
+									/>
 								</div>
 
 								<div>
@@ -833,7 +859,7 @@
 										min="0"
 										max="1.2"
 										value={agentStore.moduleConfigs[mod.id].temperature}
-										onchange={(e) => agentStore.updateModuleModel(mod.id as AgentModuleId, { temperature: Number(e.currentTarget.value) || 0.2 })}
+										onchange={(e) => agentStore.updateModuleModel(mod.id, { temperature: Number(e.currentTarget.value) || 0.2 })}
 										class="h-8 w-full rounded-lg border border-slate-800 bg-[#06090e] px-2 font-mono text-[11px] text-white outline-none"
 									/>
 								</div>
