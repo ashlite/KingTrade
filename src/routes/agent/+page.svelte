@@ -1307,6 +1307,28 @@
 									/>
 								</div>
 								<div>
+									<label for="g-maxpos" class="mb-1 block text-[10px] text-slate-500" title="maxConcurrentPositions — batas jumlah posisi terbuka simultan">
+										Max Posisi Terbuka (jumlah)
+									</label>
+									<input
+										id="g-maxpos"
+										type="number"
+										min="1"
+										max="50"
+										step="1"
+										bind:value={agentStore.guardrails.maxConcurrentPositions}
+										onchange={(e) => {
+											const parsed = Math.round(Number(e.currentTarget.value));
+											agentStore.guardrails.maxConcurrentPositions = Math.max(
+												1,
+												Math.min(50, Number.isFinite(parsed) && parsed > 0 ? parsed : 5)
+											);
+											agentStore.save();
+										}}
+										class="h-8 w-full rounded-lg border border-slate-800 bg-[#06090e] px-2 font-mono text-xs text-white"
+									/>
+								</div>
+								<div>
 									<label for="g-loss" class="mb-1 block text-[10px] text-slate-500">Max Daily Loss (%)</label>
 									<input
 										id="g-loss"

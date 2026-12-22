@@ -3,8 +3,13 @@
 		{
 			"version": "Unreleased",
 			"date": null,
-			"title": "",
-			"changes": []
+			"title": "Rilis v1.5.1: input guardrail Max Posisi Terbuka (maxConcurrentPositions).",
+			"changes": [
+				{
+					"type": "fixed",
+					"text": "Tambahkan input guardrail Max Posisi Terbuka (jumlah / maxConcurrentPositions, 1–50) di tab Model & Guardrails agar batas posisi terbuka simultan dapat diatur langsung dari UI."
+				}
+			]
 		},
 		{
 			"version": "1.5.0",
