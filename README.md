@@ -135,4 +135,6 @@ docker compose up -d --build
 docker compose logs -f king-trade
 ```
 
+`docker-compose.yml` sudah mendeklarasikan seluruh variabel dari `.env.example` (`HOST`, `PORT`, `PUBLIC_FIREBASE_*`, kredensial service account Firebase, OpenRouter, dan Solana) dengan nilai default. Cukup isi `.env` lalu jalankan/restart container — tidak perlu mengubah `docker-compose.yml`.
+
 > **Pengguna pertama yang mendaftar otomatis menjadi Admin Master.** Segera daftarkan akun admin Anda setelah deployment pertama sebelum membagikan URL aplikasi. Semua transaksi berjalan aman dalam **Mode Paper Trading** tanpa menarik dana asli.

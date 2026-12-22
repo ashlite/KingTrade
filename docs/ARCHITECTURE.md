@@ -222,7 +222,7 @@ docker compose ps
 docker compose logs -f king-trade
 ```
 
-Aplikasi akan tersedia di `http://<SERVER_IP>:3000` (atau dibalik reverse proxy seperti Caddy/Nginx untuk HTTPS). `docker-compose.yml` meneruskan isi `.env` sebagai environment runtime (`env_file`, opsional) sehingga `PUBLIC_FIREBASE_*` dan kredensial service account tidak perlu di-bake ke dalam image dan perubahan `.env` cukup diikuti restart container.
+Aplikasi akan tersedia di `http://<SERVER_IP>:3000` (atau dibalik reverse proxy seperti Caddy/Nginx untuk HTTPS). `docker-compose.yml` meneruskan isi `.env` sebagai environment runtime (`env_file`, opsional) dan mendeklarasikan seluruh variabel `.env.example` di bagian `environment` dengan interpolasi `${VAR:-default}` (`HOST`, `PORT`, `PUBLIC_FIREBASE_*`, kredensial service account Firebase, `OPENROUTER_*`, `HELIUS_API_KEY`, `SOLANA_RPC_URL`). Dengan begitu `PUBLIC_FIREBASE_*` dan rahasia server tidak perlu di-bake ke dalam image; perubahan `.env` cukup diikuti restart container.
 
 ---
 

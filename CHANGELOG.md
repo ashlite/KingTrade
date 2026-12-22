@@ -6,6 +6,12 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ## [Unreleased]
 
+Rilis v1.1.1: seluruh variabel env dari .env.example dideklarasikan di docker-compose.yml.
+
+### Diubah
+
+- docker-compose.yml kini mendeklarasikan seluruh variabel env dari .env.example (HOST, PORT, PUBLIC_FIREBASE_*, kredensial service account Firebase, OpenRouter, dan Solana) dengan nilai default, sehingga konfigurasi container cukup diisi melalui file .env.
+
 ## [1.1.0] - 2026-12-22
 
 Rilis v1.1.0: autentikasi Firebase, persetujuan pengguna tertutup, Panel Admin Master, dan limit kuota AI harian.

@@ -133,7 +133,7 @@ jq -c . service-account.json
 base64 -w0 service-account.json
 ```
 
-> **Docker / Docker Compose:** `docker-compose.yml` sudah membaca `.env` secara opsional (`env_file: .env`). Dockerfile tidak meng-copy `.env` ke image, jadi rahasia hanya masuk lewat environment runtime. Di produksi, Anda juga bisa menyuntikkan nilai dari secret manager orkestrator.
+> **Docker / Docker Compose:** `docker-compose.yml` sudah membaca `.env` secara opsional (`env_file: .env`) dan mendeklarasikan seluruh variabel dari `.env.example` secara eksplisit di bagian `environment` dengan interpolasi `${VAR:-default}` (`PUBLIC_FIREBASE_*`, `FIREBASE_SERVICE_ACCOUNT_JSON`, `FIREBASE_SERVICE_ACCOUNT_BASE64`, `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `FIREBASE_PRIVATE_KEY_ID`, `OPENROUTER_*`, `HELIUS_API_KEY`, `SOLANA_RPC_URL`, `HOST`, `PORT`). Dockerfile tidak meng-copy `.env` ke image, jadi rahasia hanya masuk lewat environment runtime dan cukup diisi di `.env` tanpa mengubah `docker-compose.yml`. Di produksi, Anda juga bisa menyuntikkan nilai dari secret manager orkestrator (variabel environment yang sudah di-set di host tetap dipakai oleh interpolasi Compose).
 
 Jika env belum lengkap, aplikasi **tidak menampilkan data apa pun** dan menampilkan layar panduan setup yang mencantumkan variabel yang belum terisi.
 

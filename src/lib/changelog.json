@@ -3,8 +3,13 @@
 		{
 			"version": "Unreleased",
 			"date": null,
-			"title": "",
-			"changes": []
+			"title": "Rilis v1.1.1: seluruh variabel env dari .env.example dideklarasikan di docker-compose.yml.",
+			"changes": [
+				{
+					"type": "changed",
+					"text": "docker-compose.yml kini mendeklarasikan seluruh variabel env dari .env.example (HOST, PORT, PUBLIC_FIREBASE_*, kredensial service account Firebase, OpenRouter, dan Solana) dengan nilai default, sehingga konfigurasi container cukup diisi melalui file .env."
+				}
+			]
 		},
 		{
 			"version": "1.1.0",
