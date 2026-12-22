@@ -75,110 +75,239 @@ export const AGENT_MODULES: AgentModuleMeta[] = [
 
 export const FALLBACK_OPENROUTER_MODELS: OpenRouterModelInfo[] = [
 	{
-		id: 'google/gemini-2.5-flash',
-		name: 'Gemini 2.5 Flash',
+		id: 'deepseek/deepseek-v4.1-flash-1214',
+		name: 'DeepSeek: DeepSeek V4.1 Flash 1214',
 		promptPricePerM: 0.15,
 		completionPricePerM: 0.6,
-		contextLength: 1_000_000
+		contextLength: 1_048_576
 	},
 	{
-		id: 'google/gemini-2.5-pro',
-		name: 'Gemini 2.5 Pro',
-		promptPricePerM: 1.25,
+		id: 'mistralai/mistral-5-flash',
+		name: 'Mistral: Mistral 5 Flash',
+		promptPricePerM: 0.084,
+		completionPricePerM: 0.24,
+		contextLength: 1_048_576
+	},
+	{
+		id: 'mistralai/mistral-5-nano',
+		name: 'Mistral: Mistral 5 Nano',
+		promptPricePerM: 0.042,
+		completionPricePerM: 0.12,
+		contextLength: 1_048_576
+	},
+	{
+		id: 'qwen/qwen4-35b-a3b',
+		name: 'Qwen: Qwen4 35B A3B',
+		promptPricePerM: 0.02,
+		completionPricePerM: 0.15,
+		contextLength: 1_048_576
+	},
+	{
+		id: 'google/gemini-helium',
+		name: 'Google: Gemini Helium',
+		promptPricePerM: 1.5,
+		completionPricePerM: 7.5,
+		contextLength: 1_048_576
+	},
+	{
+		id: 'openai/gpt-6.2-sol',
+		name: 'OpenAI: GPT-6.2 Sol',
+		promptPricePerM: 2,
+		completionPricePerM: 10,
+		contextLength: 1_050_000
+	},
+	{
+		id: 'anthropic/claude-sonnet-5.6',
+		name: 'Anthropic: Claude Sonnet 5.6',
+		promptPricePerM: 2,
 		completionPricePerM: 10,
 		contextLength: 1_000_000
 	},
 	{
-		id: 'openai/gpt-4o-mini',
-		name: 'GPT-4o mini',
-		promptPricePerM: 0.15,
-		completionPricePerM: 0.6,
-		contextLength: 128_000
+		id: 'anthropic/claude-opus-5.6',
+		name: 'Anthropic: Claude Opus 5.6',
+		promptPricePerM: 4,
+		completionPricePerM: 20,
+		contextLength: 1_000_000
 	},
 	{
-		id: 'openai/gpt-4o',
-		name: 'GPT-4o',
-		promptPricePerM: 2.5,
-		completionPricePerM: 10,
-		contextLength: 128_000
-	},
-	{
-		id: 'openai/o3-mini',
-		name: 'OpenAI o3-mini',
-		promptPricePerM: 1.1,
-		completionPricePerM: 4.4,
-		contextLength: 200_000
-	},
-	{
-		id: 'anthropic/claude-3.5-sonnet',
-		name: 'Claude 3.5 Sonnet',
-		promptPricePerM: 3,
-		completionPricePerM: 15,
-		contextLength: 200_000
-	},
-	{
-		id: 'anthropic/claude-3.7-sonnet',
-		name: 'Claude 3.7 Sonnet',
-		promptPricePerM: 3,
-		completionPricePerM: 15,
-		contextLength: 200_000
-	},
-	{
-		id: 'deepseek/deepseek-chat',
-		name: 'DeepSeek V3 Chat',
-		promptPricePerM: 0.27,
-		completionPricePerM: 1.1,
-		contextLength: 64_000
-	},
-	{
-		id: 'deepseek/deepseek-r1',
-		name: 'DeepSeek R1',
-		promptPricePerM: 0.55,
-		completionPricePerM: 2.19,
-		contextLength: 64_000
+		id: 'openai/gpt-6.3-astra',
+		name: 'OpenAI: GPT-6.3 Astra',
+		promptPricePerM: 8,
+		completionPricePerM: 40,
+		contextLength: 1_050_000
 	}
 ];
 
-export const ROUTING_PRESETS: Record<
-	Exclude<RoutingPreset, 'kustom'>,
-	Record<AgentModuleId, ModuleModelConfig>
-> = {
+type PresetTier = Exclude<RoutingPreset, 'kustom'>;
+
+/** Model yang dipreferensikan tiap preset; model lain dipilih otomatis dari katalog jika ada yang tidak tersedia. */
+const PRESET_MODEL_POOLS: Record<PresetTier, string[]> = {
+	hemat: [
+		'deepseek/deepseek-v4.1-flash-1214',
+		'mistralai/mistral-5-flash',
+		'qwen/qwen4-35b-a3b',
+		'mistralai/mistral-5-nano'
+	],
+	seimbang: [
+		'google/gemini-helium',
+		'anthropic/claude-sonnet-5.6',
+		'deepseek/deepseek-v4.1-flash-1214',
+		'openai/gpt-6.2-sol'
+	],
+	pro: [
+		'anthropic/claude-opus-5.6',
+		'openai/gpt-6.3-astra',
+		'anthropic/claude-sonnet-5.6',
+		'google/gemini-helium'
+	]
+};
+
+const STRONG_MODULES: AgentModuleId[] = ['token_risk', 'trading_chair', 'weekly_retrospective'];
+
+type ModuleTuning = Pick<ModuleModelConfig, 'temperature' | 'maxTokens'>;
+
+const PRESET_TUNING: Record<PresetTier, Record<AgentModuleId, ModuleTuning>> = {
 	hemat: {
-		opportunity_scanner: { model: 'google/gemini-2.5-flash', fallback: 'openai/gpt-4o-mini', temperature: 0.25, maxTokens: 900 },
-		smart_money: { model: 'google/gemini-2.5-flash', fallback: 'deepseek/deepseek-chat', temperature: 0.2, maxTokens: 800 },
-		wallet_profiler: { model: 'openai/gpt-4o-mini', fallback: 'google/gemini-2.5-flash', temperature: 0.2, maxTokens: 800 },
-		pnl_auditor: { model: 'openai/gpt-4o-mini', fallback: 'google/gemini-2.5-flash', temperature: 0.2, maxTokens: 800 },
-		token_risk: { model: 'deepseek/deepseek-chat', fallback: 'google/gemini-2.5-flash', temperature: 0.1, maxTokens: 900 },
-		technical_analyst: { model: 'deepseek/deepseek-chat', fallback: 'google/gemini-2.5-flash', temperature: 0.2, maxTokens: 1000 },
-		debate_bull: { model: 'google/gemini-2.5-flash', fallback: 'openai/gpt-4o-mini', temperature: 0.45, maxTokens: 700 },
-		debate_bear: { model: 'deepseek/deepseek-chat', fallback: 'openai/gpt-4o-mini', temperature: 0.35, maxTokens: 700 },
-		trading_chair: { model: 'google/gemini-2.5-pro', fallback: 'deepseek/deepseek-r1', temperature: 0.15, maxTokens: 1200 },
-		weekly_retrospective: { model: 'google/gemini-2.5-pro', fallback: 'deepseek/deepseek-r1', temperature: 0.15, maxTokens: 1800 }
+		opportunity_scanner: { temperature: 0.25, maxTokens: 900 },
+		smart_money: { temperature: 0.2, maxTokens: 800 },
+		wallet_profiler: { temperature: 0.2, maxTokens: 800 },
+		pnl_auditor: { temperature: 0.2, maxTokens: 800 },
+		token_risk: { temperature: 0.1, maxTokens: 900 },
+		technical_analyst: { temperature: 0.2, maxTokens: 1000 },
+		debate_bull: { temperature: 0.45, maxTokens: 700 },
+		debate_bear: { temperature: 0.35, maxTokens: 700 },
+		trading_chair: { temperature: 0.15, maxTokens: 1200 },
+		weekly_retrospective: { temperature: 0.15, maxTokens: 1800 }
 	},
 	seimbang: {
-		opportunity_scanner: { model: 'google/gemini-2.5-flash', fallback: 'openai/gpt-4o-mini', temperature: 0.25, maxTokens: 1100 },
-		smart_money: { model: 'deepseek/deepseek-chat', fallback: 'google/gemini-2.5-flash', temperature: 0.25, maxTokens: 900 },
-		wallet_profiler: { model: 'google/gemini-2.5-flash', fallback: 'openai/gpt-4o-mini', temperature: 0.2, maxTokens: 900 },
-		pnl_auditor: { model: 'openai/gpt-4o-mini', fallback: 'google/gemini-2.5-flash', temperature: 0.2, maxTokens: 900 },
-		token_risk: { model: 'anthropic/claude-3.5-sonnet', fallback: 'google/gemini-2.5-pro', temperature: 0.1, maxTokens: 1000 },
-		technical_analyst: { model: 'deepseek/deepseek-r1', fallback: 'openai/gpt-4o', temperature: 0.2, maxTokens: 1200 },
-		debate_bull: { model: 'openai/gpt-4o', fallback: 'anthropic/claude-3.5-sonnet', temperature: 0.5, maxTokens: 800 },
-		debate_bear: { model: 'anthropic/claude-3.5-sonnet', fallback: 'deepseek/deepseek-r1', temperature: 0.4, maxTokens: 800 },
-		trading_chair: { model: 'anthropic/claude-3.7-sonnet', fallback: 'openai/o3-mini', temperature: 0.15, maxTokens: 1400 },
-		weekly_retrospective: { model: 'anthropic/claude-3.7-sonnet', fallback: 'google/gemini-2.5-pro', temperature: 0.15, maxTokens: 2000 }
+		opportunity_scanner: { temperature: 0.25, maxTokens: 1100 },
+		smart_money: { temperature: 0.25, maxTokens: 900 },
+		wallet_profiler: { temperature: 0.2, maxTokens: 900 },
+		pnl_auditor: { temperature: 0.2, maxTokens: 900 },
+		token_risk: { temperature: 0.1, maxTokens: 1000 },
+		technical_analyst: { temperature: 0.2, maxTokens: 1200 },
+		debate_bull: { temperature: 0.5, maxTokens: 800 },
+		debate_bear: { temperature: 0.4, maxTokens: 800 },
+		trading_chair: { temperature: 0.15, maxTokens: 1400 },
+		weekly_retrospective: { temperature: 0.15, maxTokens: 2000 }
 	},
 	pro: {
-		opportunity_scanner: { model: 'google/gemini-2.5-pro', fallback: 'openai/gpt-4o', temperature: 0.2, maxTokens: 1200 },
-		smart_money: { model: 'openai/gpt-4o', fallback: 'anthropic/claude-3.5-sonnet', temperature: 0.2, maxTokens: 1000 },
-		wallet_profiler: { model: 'anthropic/claude-3.5-sonnet', fallback: 'google/gemini-2.5-pro', temperature: 0.15, maxTokens: 1000 },
-		pnl_auditor: { model: 'openai/o3-mini', fallback: 'anthropic/claude-3.5-sonnet', temperature: 0.15, maxTokens: 1000 },
-		token_risk: { model: 'anthropic/claude-3.7-sonnet', fallback: 'google/gemini-2.5-pro', temperature: 0.1, maxTokens: 1200 },
-		technical_analyst: { model: 'deepseek/deepseek-r1', fallback: 'openai/o3-mini', temperature: 0.15, maxTokens: 1400 },
-		debate_bull: { model: 'openai/gpt-4o', fallback: 'anthropic/claude-3.7-sonnet', temperature: 0.45, maxTokens: 1000 },
-		debate_bear: { model: 'anthropic/claude-3.7-sonnet', fallback: 'deepseek/deepseek-r1', temperature: 0.35, maxTokens: 1000 },
-		trading_chair: { model: 'anthropic/claude-3.7-sonnet', fallback: 'openai/o3-mini', temperature: 0.1, maxTokens: 1600 },
-		weekly_retrospective: { model: 'anthropic/claude-3.7-sonnet', fallback: 'openai/o3-mini', temperature: 0.1, maxTokens: 2400 }
+		opportunity_scanner: { temperature: 0.2, maxTokens: 1200 },
+		smart_money: { temperature: 0.2, maxTokens: 1000 },
+		wallet_profiler: { temperature: 0.15, maxTokens: 1000 },
+		pnl_auditor: { temperature: 0.15, maxTokens: 1000 },
+		token_risk: { temperature: 0.1, maxTokens: 1200 },
+		technical_analyst: { temperature: 0.15, maxTokens: 1400 },
+		debate_bull: { temperature: 0.45, maxTokens: 1000 },
+		debate_bear: { temperature: 0.35, maxTokens: 1000 },
+		trading_chair: { temperature: 0.1, maxTokens: 1600 },
+		weekly_retrospective: { temperature: 0.1, maxTokens: 2400 }
 	}
+};
+
+function blendedCostPerM(model: OpenRouterModelInfo): number {
+	return model.promptPricePerM * 0.25 + model.completionPricePerM * 0.75;
+}
+
+function isAutoSelectable(model: OpenRouterModelInfo): boolean {
+	if (!model.id || model.id.startsWith('~') || model.id.includes(':') || model.id.startsWith('openrouter/')) {
+		return false;
+	}
+	if (model.pricingUnknown || model.promptPricePerM <= 0 || model.completionPricePerM <= 0) {
+		return false;
+	}
+	return !(model.contextLength > 0 && model.contextLength < 32_000);
+}
+
+function rankHeuristicModels(preset: PresetTier, models: OpenRouterModelInfo[]): OpenRouterModelInfo[] {
+	const eligible = models.filter(isAutoSelectable);
+	const candidates =
+		eligible.length > 0 ? eligible : models.filter((m) => Boolean(m.id) && !m.pricingUnknown);
+	const byNewest = (a: OpenRouterModelInfo, b: OpenRouterModelInfo) =>
+		(b.created ?? 0) - (a.created ?? 0);
+	const ranked = [...candidates];
+
+	if (preset === 'hemat') {
+		return ranked.sort((a, b) => blendedCostPerM(a) - blendedCostPerM(b) || byNewest(a, b));
+	}
+	if (preset === 'seimbang') {
+		return ranked.sort(
+			(a, b) =>
+				Math.abs(blendedCostPerM(a) - 3) - Math.abs(blendedCostPerM(b) - 3) || byNewest(a, b)
+		);
+	}
+	return ranked.sort((a, b) => byNewest(a, b) || blendedCostPerM(b) - blendedCostPerM(a));
+}
+
+function resolvePresetPool(preset: PresetTier, models: OpenRouterModelInfo[]): OpenRouterModelInfo[] {
+	const source = models.length > 0 ? models : FALLBACK_OPENROUTER_MODELS;
+	const byId = new Map(source.map((m) => [m.id, m]));
+	const resolved: OpenRouterModelInfo[] = [];
+	const add = (model: OpenRouterModelInfo | undefined) => {
+		if (model && !resolved.some((existing) => existing.id === model.id)) resolved.push(model);
+	};
+
+	for (const id of PRESET_MODEL_POOLS[preset]) add(byId.get(id));
+	for (const model of rankHeuristicModels(preset, source)) {
+		if (resolved.length >= 4) break;
+		add(model);
+	}
+	if (resolved.length === 0) {
+		for (const model of source) {
+			add(model);
+			if (resolved.length >= 4) break;
+		}
+	}
+	if (resolved.length === 1) resolved.push(resolved[0]);
+	return resolved;
+}
+
+/**
+ * Menyusun routing preset dari katalog model yang tersedia (live OpenRouter atau fallback).
+ * Model preferensi dipakai lebih dulu; jika tidak tersedia, dipilih pengganti dari katalog
+ * berdasarkan harga (hemat/seimbang) atau kebaruan (pro).
+ */
+export function buildRoutingPreset(
+	preset: PresetTier,
+	models: OpenRouterModelInfo[] = FALLBACK_OPENROUTER_MODELS
+): Record<AgentModuleId, ModuleModelConfig> {
+	const pool = resolvePresetPool(preset, models);
+	const safePool = pool.length > 0 ? pool : FALLBACK_OPENROUTER_MODELS;
+	const tuning = PRESET_TUNING[preset];
+	const configs = {} as Record<AgentModuleId, ModuleModelConfig>;
+
+	for (const mod of AGENT_MODULES) {
+		const strong = STRONG_MODULES.includes(mod.id);
+		let primaryIdx: number;
+		let fallbackIdx: number;
+		if (preset === 'hemat') {
+			primaryIdx = 0;
+			fallbackIdx = 1;
+		} else if (preset === 'seimbang') {
+			primaryIdx = strong ? 1 : 0;
+			fallbackIdx = strong ? 0 : 2;
+		} else {
+			primaryIdx = strong ? 0 : 1;
+			fallbackIdx = strong ? 1 : 2;
+		}
+
+		const primary = safePool[primaryIdx] ?? safePool[0];
+		const fallback = safePool[fallbackIdx] ?? safePool.find((m) => m.id !== primary.id) ?? primary;
+		configs[mod.id] = {
+			model: primary.id,
+			fallback: fallback.id,
+			temperature: tuning[mod.id].temperature,
+			maxTokens: tuning[mod.id].maxTokens
+		};
+	}
+	return configs;
+}
+
+export const ROUTING_PRESETS: Record<PresetTier, Record<AgentModuleId, ModuleModelConfig>> = {
+	hemat: buildRoutingPreset('hemat'),
+	seimbang: buildRoutingPreset('seimbang'),
+	pro: buildRoutingPreset('pro')
 };
 
 export const DEFAULT_AUTOMATION: AutomationConfig = {

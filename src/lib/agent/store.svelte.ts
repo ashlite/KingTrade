@@ -5,7 +5,8 @@ import {
 	DEFAULT_WHALES,
 	FALLBACK_OPENROUTER_MODELS,
 	INITIAL_PLAYBOOK,
-	ROUTING_PRESETS
+	ROUTING_PRESETS,
+	buildRoutingPreset
 } from './defaults.ts';
 import type {
 	AgentModuleId,
@@ -46,6 +47,9 @@ class AgentStore {
 	autoTraderEnabled = $state(false);
 	openRouterConfigured = $state(false);
 	modelsSource = $state<'live' | 'fallback'>('fallback');
+	modelsUpdatedAt = $state<number | null>(null);
+	modelsStale = $state(false);
+	modelsRefreshing = $state(false);
 	availableModels = $state<OpenRouterModelInfo[]>([...FALLBACK_OPENROUTER_MODELS]);
 
 	routingPreset = $state<RoutingPreset>('seimbang');
@@ -133,22 +137,35 @@ class AgentStore {
 		}
 	}
 
-	async fetchModels() {
+	async fetchModels(force = false) {
+		if (this.modelsRefreshing) return;
+		this.modelsRefreshing = true;
 		try {
-			const res = await apiFetch('/api/agent/models');
+			const res = await apiFetch(`/api/agent/models${force ? '?refresh=1' : ''}`);
 			if (!res.ok) return;
 			const data = (await res.json()) as {
 				configured: boolean;
 				source: 'live' | 'fallback';
+				fetchedAt?: number;
+				stale?: boolean;
 				models: OpenRouterModelInfo[];
 			};
 			this.openRouterConfigured = data.configured;
 			this.modelsSource = data.source;
+			this.modelsStale = Boolean(data.stale);
+			this.modelsUpdatedAt = data.fetchedAt ?? Date.now();
 			if (Array.isArray(data.models) && data.models.length > 0) {
 				this.availableModels = data.models;
+				// Preset selalu mengikuti katalog terkini; konfigurasi kustom pengguna dibiarkan apa adanya.
+				if (this.routingPreset !== 'kustom') {
+					this.moduleConfigs = buildRoutingPreset(this.routingPreset, this.availableModels);
+					this.save();
+				}
 			}
 		} catch {
-			// Keep fallback list
+			// Keep existing list
+		} finally {
+			this.modelsRefreshing = false;
 		}
 	}
 
@@ -166,9 +183,13 @@ class AgentStore {
 
 	applyPreset(preset: Exclude<RoutingPreset, 'kustom'>) {
 		this.routingPreset = preset;
-		this.moduleConfigs = structuredClone(ROUTING_PRESETS[preset]);
+		this.moduleConfigs = buildRoutingPreset(preset, this.availableModels);
 		this.save();
-		store.addToast('info', `Preset model: ${preset.toUpperCase()}`, 'Seluruh 10 modul OpenRouter diperbarui.');
+		store.addToast(
+			'info',
+			`Preset model: ${preset.toUpperCase()}`,
+			`Seluruh 10 modul OpenRouter diperbarui dari katalog terkini (${this.availableModels.length} model).`
+		);
 	}
 
 	updateModuleModel(moduleId: AgentModuleId, patch: Partial<ModuleModelConfig>) {

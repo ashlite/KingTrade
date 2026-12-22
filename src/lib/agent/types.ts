@@ -21,6 +21,10 @@ export interface OpenRouterModelInfo {
 	promptPricePerM: number;
 	completionPricePerM: number;
 	contextLength: number;
+	/** Unix timestamp (detik) waktu model ditambahkan di OpenRouter. */
+	created?: number;
+	/** True jika OpenRouter tidak memberi harga tetap (mis. router otomatis). */
+	pricingUnknown?: boolean;
 }
 
 export interface ModuleModelConfig {

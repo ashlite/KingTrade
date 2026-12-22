@@ -1,34 +1,59 @@
 import { FALLBACK_OPENROUTER_MODELS } from '#lib/agent/defaults.ts';
 import type { ModuleModelConfig, OpenRouterModelInfo } from '#lib/agent/types.ts';
 
-interface ModelCache {
+interface ModelCacheEntry {
 	timestamp: number;
+	fetchedAt: number;
 	source: 'live' | 'fallback';
 	models: OpenRouterModelInfo[];
 }
 
-let modelsCache: ModelCache | null = null;
-const MODELS_TTL_MS = 60 * 60 * 1000;
+export interface OpenRouterModelsResult extends ModelCacheEntry {
+	cached: boolean;
+	stale: boolean;
+}
+
+let modelsCache: ModelCacheEntry | null = null;
+let inflight: Promise<OpenRouterModelsResult> | null = null;
+let lastFailureAt = 0;
+
+/** Cache katalog model dibersihkan berkala (30 menit) agar model terbaru OpenRouter ikut tampil. */
+const MODELS_TTL_MS = 30 * 60 * 1000;
+const MODELS_FAILURE_RETRY_MS = 60 * 1000;
+const MODELS_FETCH_TIMEOUT_MS = 8000;
 
 export function hasOpenRouterKey(): boolean {
 	const key = process.env.OPENROUTER_API_KEY?.trim();
 	return Boolean(key && key.length > 10);
 }
 
-export async function getOpenRouterModels(fetchFn: typeof fetch): Promise<ModelCache> {
-	const now = Date.now();
-	if (modelsCache && now - modelsCache.timestamp < MODELS_TTL_MS) {
-		return modelsCache;
-	}
+function fallbackModelsResult(timestamp: number): OpenRouterModelsResult {
+	return {
+		timestamp,
+		fetchedAt: timestamp,
+		source: 'fallback',
+		cached: false,
+		stale: false,
+		models: FALLBACK_OPENROUTER_MODELS
+	};
+}
 
+async function fetchOpenRouterCatalog(
+	fetchFn: typeof fetch,
+	requestedAt: number
+): Promise<OpenRouterModelsResult> {
 	try {
 		const controller = new AbortController();
-		const timeout = setTimeout(() => controller.abort(), 5000);
-		const res = await fetchFn('https://openrouter.ai/api/v1/models', {
-			signal: controller.signal,
-			headers: { accept: 'application/json' }
-		});
-		clearTimeout(timeout);
+		const timeout = setTimeout(() => controller.abort(), MODELS_FETCH_TIMEOUT_MS);
+		let res: Response;
+		try {
+			res = await fetchFn('https://openrouter.ai/api/v1/models', {
+				signal: controller.signal,
+				headers: { accept: 'application/json' }
+			});
+		} finally {
+			clearTimeout(timeout);
+		}
 
 		if (!res.ok) throw new Error(`OpenRouter models returned ${res.status}`);
 
@@ -36,33 +61,72 @@ export async function getOpenRouterModels(fetchFn: typeof fetch): Promise<ModelC
 			data?: Array<{
 				id: string;
 				name?: string;
+				created?: number;
 				context_length?: number;
 				pricing?: { prompt?: string; completion?: string };
 			}>;
 		};
 
-		const list = (body.data ?? [])
-			.filter((m) => m.id && m.name)
-			.slice(0, 80)
-			.map((m) => ({
-				id: m.id,
-				name: m.name ?? m.id,
-				promptPricePerM: Number(m.pricing?.prompt ?? 0) * 1_000_000,
-				completionPricePerM: Number(m.pricing?.completion ?? 0) * 1_000_000,
-				contextLength: m.context_length ?? 0
-			}));
+		const list: OpenRouterModelInfo[] = (body.data ?? [])
+			.filter((m) => Boolean(m.id && m.name))
+			.map((m) => {
+				const rawPrompt = Number(m.pricing?.prompt ?? 0);
+				const rawCompletion = Number(m.pricing?.completion ?? 0);
+				const pricingUnknown =
+					!Number.isFinite(rawPrompt) ||
+					rawPrompt < 0 ||
+					!Number.isFinite(rawCompletion) ||
+					rawCompletion < 0;
+				return {
+					id: m.id,
+					name: m.name ?? m.id,
+					created: typeof m.created === 'number' ? m.created : 0,
+					promptPricePerM: pricingUnknown ? 0 : rawPrompt * 1_000_000,
+					completionPricePerM: pricingUnknown ? 0 : rawCompletion * 1_000_000,
+					contextLength: m.context_length ?? 0,
+					pricingUnknown
+				};
+			})
+			.sort((a, b) => (b.created ?? 0) - (a.created ?? 0) || a.id.localeCompare(b.id));
 
 		if (list.length === 0) throw new Error('Empty model list');
 
-		modelsCache = { timestamp: now, source: 'live', models: list };
-		return modelsCache;
+		const fetchedAt = Date.now();
+		lastFailureAt = 0;
+		modelsCache = { timestamp: fetchedAt, fetchedAt, source: 'live', models: list };
+		return { ...modelsCache, cached: false, stale: false };
 	} catch {
-		return {
-			timestamp: now,
-			source: 'fallback',
-			models: FALLBACK_OPENROUTER_MODELS
-		};
+		lastFailureAt = Date.now();
+		if (modelsCache) {
+			// Tetap sajikan katalog live terakhir agar UI tidak jatuh ke daftar fallback ketinggalan.
+			return { ...modelsCache, cached: true, stale: true };
+		}
+		return fallbackModelsResult(requestedAt);
 	}
+}
+
+export async function getOpenRouterModels(
+	fetchFn: typeof fetch,
+	options: { forceRefresh?: boolean } = {}
+): Promise<OpenRouterModelsResult> {
+	const now = Date.now();
+
+	if (!options.forceRefresh) {
+		if (modelsCache && now - modelsCache.timestamp < MODELS_TTL_MS) {
+			return { ...modelsCache, cached: true, stale: false };
+		}
+		if (lastFailureAt > 0 && now - lastFailureAt < MODELS_FAILURE_RETRY_MS) {
+			return modelsCache
+				? { ...modelsCache, cached: true, stale: true }
+				: fallbackModelsResult(now);
+		}
+	}
+
+	if (inflight) return inflight;
+	inflight = fetchOpenRouterCatalog(fetchFn, now).finally(() => {
+		inflight = null;
+	});
+	return inflight;
 }
 
 export interface ChatCompletionResult {
@@ -133,8 +197,9 @@ export async function callOpenRouterChat(
 			const meta =
 				modelsCache?.models.find((m) => m.id === model) ??
 				FALLBACK_OPENROUTER_MODELS.find((m) => m.id === model);
-			const pPrice = meta?.promptPricePerM ?? 0.5;
-			const cPrice = meta?.completionPricePerM ?? 2.0;
+			const pricingKnown = Boolean(meta && !meta.pricingUnknown);
+			const pPrice = pricingKnown ? (meta?.promptPricePerM ?? 0.5) : 0.5;
+			const cPrice = pricingKnown ? (meta?.completionPricePerM ?? 2.0) : 2.0;
 			const estimatedCostUsd =
 				(promptTokens / 1_000_000) * pPrice + (completionTokens / 1_000_000) * cPrice;
 
