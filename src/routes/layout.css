@@ -1,0 +1,95 @@
+@import 'tailwindcss';
+
+@theme {
+	--font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+	--font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+	--color-terminal-bg: #06090e;
+	--color-terminal-surface: #0c1118;
+	--color-terminal-elevated: #121924;
+	--color-terminal-hover: #182130;
+	--color-terminal-border: #1e293b;
+	--color-sol-purple: #9945ff;
+	--color-sol-green: #14f195;
+}
+
+@layer base {
+	html,
+	body {
+		background-color: #06090e;
+		color: #f1f5f9;
+		font-family: var(--font-sans);
+		overflow-x: hidden;
+	}
+
+	input[type='number']::-webkit-inner-spin-button,
+	input[type='number']::-webkit-outer-spin-button {
+		-webkit-appearance: none;
+		margin: 0;
+	}
+
+	input[type='number'] {
+		-moz-appearance: textfield;
+		appearance: textfield;
+	}
+}
+
+.tabular-nums {
+	font-variant-numeric: tabular-nums;
+}
+
+/* Custom sleek dark scrollbar */
+::-webkit-scrollbar {
+	width: 5px;
+	height: 5px;
+}
+
+::-webkit-scrollbar-track {
+	background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+	background: #1e293b;
+	border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+	background: #334155;
+}
+
+.solana-gradient-text {
+	background: linear-gradient(120deg, #9945ff 0%, #36b5f5 48%, #14f195 100%);
+	-webkit-background-clip: text;
+	background-clip: text;
+	color: transparent;
+}
+
+.solana-gradient-bg {
+	background: linear-gradient(120deg, #9945ff 0%, #14f195 100%);
+}
+
+@keyframes flash-up {
+	0% {
+		background-color: rgba(16, 185, 129, 0.24);
+	}
+	100% {
+		background-color: transparent;
+	}
+}
+
+@keyframes flash-down {
+	0% {
+		background-color: rgba(244, 63, 94, 0.24);
+	}
+	100% {
+		background-color: transparent;
+	}
+}
+
+.animate-flash-up {
+	animation: flash-up 0.65s ease-out;
+}
+
+.animate-flash-down {
+	animation: flash-down 0.65s ease-out;
+}

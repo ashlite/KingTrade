@@ -1,0 +1,131 @@
+# Product Requirements Document (PRD) — King Trade
+
+**Versi Dokumen:** 1.0  
+**Tanggal:** 22 Desember 2026  
+**Produk:** King Trade — Terminal Trading Solana  
+**Status:** MVP Aktif (Mode Paper Trading)
+
+---
+
+## 1. Ringkasan Eksekutif
+
+**King Trade** adalah aplikasi web terminal trading khusus ekosistem **Solana** yang dirancang untuk memberikan pengalaman pemantauan pasar dan simulasi eksekusi order (Market & Limit) secara real-time, cepat, dan aman tanpa risiko kehilangan dana asli.
+
+Aplikasi dibangun menggunakan **Bun** dan **SvelteKit (Svelte 5)** dengan tampilan dark-mode profesional yang responsif di desktop maupun perangkat mobile.
+
+---
+
+## 2. Masalah & Tujuan Produk
+
+### Masalah
+- Banyak trader pemula maupun menengah di ekosistem Solana ingin menguji strategi eksekusi cepat (slippage, priority fee, limit order) pada token L1, DeFi, dan memecoin tanpa langsung mempertaruhkan dana asli.
+- Antarmuka DEX swap sederhana sering tidak menyediakan grafik candlestick, kedalaman order book, dan ringkasan posisi/PnL dalam satu layar terminal.
+
+### Tujuan
+1. Menyediakan terminal trading terpadu untuk pair ekosistem Solana (`SOL`, `JUP`, `RAY`, `WIF`, `BONK`, `JTO`, `PYTH`, `ORCA`, `POPCAT`).
+2. Menampilkan data harga live dengan fallback otomatis agar aplikasi tetap responsif saat API eksternal terkena rate-limit atau offline.
+3. Memberikan lingkungan **Paper Trading** yang realistis (saldo virtual, perhitungan biaya router, prioritas jaringan, slippage, avg entry, unrealized & realized PnL).
+4. Menyediakan fondasi arsitektur yang siap diperluas ke eksekusi on-chain via **Jupiter Swap API** dan wallet browser Solana.
+
+---
+
+## 3. Target Pengguna
+
+| Segmen | Kebutuhan Utama |
+| --- | --- |
+| **Trader Pemula Solana** | Berlatih beli/jual token Solana, memahami slippage & order limit tanpa risiko rugi dana asli. |
+| **Trader Aktif / Scalper** | Memantau beberapa token favorit, grafik timeframe pendek (`1m`–`15m`), MA(7/25), order book, dan kecepatan eksekusi. |
+| **Builder / Developer Web3** | Fondasi antarmuka terminal Solana berbasis SvelteKit + Bun yang mudah dikembangkan ke transaksi on-chain. |
+
+---
+
+## 4. Fitur Utama (MVP v1.0)
+
+### 4.1 Navigasi Atas (`TopNav`)
+- Identitas **King Trade** dengan indikator status feed (**Harga Live** / **Simulasi Real-Time**) dan estimasi TPS jaringan Solana.
+- Indikator badge **Mode Paper Trading**.
+- Ringkasan **Total Ekuitas** dan **Unrealized PnL** secara real-time.
+- Tombol sinkronisasi harga manual dan tombol **Hubungkan Dompet**.
+
+### 4.2 Pasar Solana & Watchlist (`TokenList`)
+- Daftar 9 token ekosistem Solana dengan harga terkini, perubahan 24 jam, volume 24 jam, kategori (`L1`, `DeFi`, `Meme`, `Oracle`), dan mini sparkline SVG.
+- Pencarian berdasarkan simbol, nama token, atau alamat mint Solana.
+- Filter kategori: `Semua`, `Favorit`, `DeFi`, `Meme`, `L1`.
+- Fitur **Favorit** (bintang) tersimpan di `localStorage`.
+- Flash warna hijau/merah setiap terjadi perubahan tick harga.
+- Drawer responsif pada tampilan mobile.
+
+### 4.3 Header Pair Aktif (`TokenHeader`)
+- Menampilkan pasangan aktif (`TOKEN / USDC`), alamat mint singkat dengan tombol **salin clipboard**.
+- Harga live besar, perubahan 24 jam, tertinggi/terendah 24 jam, volume 24 jam, likuiditas, kapitalisasi pasar.
+- Tautan cepat ke halaman token di **Solscan**.
+
+### 4.4 Grafik Candlestick Interaktif (`TradingChart`)
+- Dibangun dengan **TradingView Lightweight Charts v5**.
+- Pilihan timeframe: `1m`, `5m`, `15m`, `1J` (`1h`), `4J` (`4h`), `1H` (`1d`).
+- Histogram volume terintegrasi di bawah candlestick.
+- Toggle indikator **MA(7)** dan **MA(25)**.
+- Overlay readout OHLCV mengikuti posisi crosshair.
+- Pembaruan candle terbaru secara real-time mengikuti micro-tick harga.
+- Penyelarasan otomatis jika harga live berubah jauh dari baseline awal.
+
+### 4.5 Panel Eksekusi Order (`TradePanel`)
+- Mode **Beli** dan **Jual** untuk token aktif terhadap `USDC`.
+- Tipe order **Market** dan **Limit**.
+- Pengaturan **Toleransi Slippage** (`0.1%`, `0.5%`, `1.0%`, `2.0%`).
+- Pengaturan **Biaya Prioritas** (`Normal`, `Cepat`, `Turbo` / simulasi Jito MEV).
+- Tombol persentase cepat: `25%`, `50%`, `75%`, `MAX`.
+- Estimasi output token/USDC, rincian biaya router (`0.1%`), dan biaya prioritas.
+- Validasi otomatis jika saldo tidak mencukupi.
+
+### 4.6 Order Book & Transaksi Terbaru (`OrderBookAndTrades`)
+- Tab **Order Book**: 8 level ask & 8 level bid dengan visualisasi depth bar dan indikator spread.
+- Klik baris harga pada Order Book langsung mengisi input **Harga Limit** di `TradePanel`.
+- Tab **Transaksi**: feed transaksi terbaru (simulasi real-time tersinkronisasi harga aktif).
+
+### 4.7 Dock Portofolio (`PortfolioDock`)
+- **Posisi**: daftar token yang dimiliki, jumlah, average entry price, harga saat ini, nilai USDC, unrealized PnL ($ dan %), serta tombol **Tutup 100%**.
+- **Saldo Aset**: kartu alokasi saldo `USDC` dan tiap posisi token dengan progress bar persentase portofolio.
+- **Order Terbuka**: daftar Limit Order aktif beserta tombol **Batal** (dana otomatis dikembalikan ke saldo).
+- **Riwayat**: log transaksi terekseskusi (hingga 100 terakhir) dengan realized PnL dan simulasi signature transaksi.
+- **Reset Demo**: mengembalikan saldo awal dengan konfirmasi dua kali klik (`10,000 USDC`, `12.5 SOL`, `850 JUP`).
+
+### 4.8 Modal Dompet Solana (`WalletModal`)
+- Pilihan koneksi: **Paper Trading Wallet** (direkomendasikan), **Phantom**, **Solflare**, dan **Backpack** (deteksi provider ekstensi browser).
+- Tidak pernah menandatangani atau menarik dana asli pada versi v1.0.
+
+---
+
+## 5. Persyaratan Non-Fungsional
+
+- **Performa**: Rendering chart lancar tanpa loop reaktif (`rawCandles` non-reaktif + `untrack()`), build produksi cepat dengan Bun.
+- **Reliabilitas**: API server melakukan caching (20 detik untuk harga, 25 detik untuk candle) serta memiliki fallback data deterministik bila endpoint eksternal tidak tersedia atau rate-limited.
+- **Keamanan**: Mode Paper Trading aktif secara default; tautan eksternal menggunakan `rel="noopener noreferrer"`; tidak ada penyimpanan private key.
+- **Persistensi**: Saldo, posisi, order terbuka, riwayat, favorit, pair aktif, dan timeframe tersimpan otomatis di `localStorage` (`king-trade-solana-v1`).
+- **Responsivitas**: Grid 3 kolom penuh pada desktop (`lg+`), dan susunan vertikal + drawer pasar pada tablet/mobile.
+
+---
+
+## 6. Batasan Saat Ini & Roadmap
+
+### Batasan v1.0
+- Order Book dan Trade Tape menggunakan data simulasi yang disinkronkan ke harga live token.
+- Koneksi dompet Phantom/Solflare/Backpack hanya membaca alamat publik; transaksi tetap disimulasikan (paper trading).
+- Token list masih dikurasi secara statis (9 pair populer).
+
+### Roadmap v2.0 (Rencana Lanjutan)
+- **Integrasi Jupiter Quote & Swap API** untuk estimasi rute likuiditas on-chain asli.
+- **Data OHLCV & Pair Dinamis** dari DexScreener / Birdeye / Helius RPC untuk memecoin baru.
+- **Transaksi On-Chain Opsional** (toggle eksplisit antara `Paper Mode` dan `Live Wallet Mode`).
+- **Export Riwayat Trading (CSV)** dan halaman analitik performa (Win Rate, Max Drawdown, Equity Curve).
+- **Alert Harga** via notifikasi browser/webhook.
+- **King Trade Agentic Auto-Trader (OpenRouter)** — pemindai peluang harian (`opportunity_scanner`), sinyal **Whale Tracker** ke diskusi multi-agen (Bull vs Bear vs Trading Chair), **Introspeksi & Revisi Mingguan (`weekly_retrospective`)** dengan Playbook berversi & rollback, pemilihan model OpenRouter untuk 10 modul AI, guardrails risiko, dan eksekusi Auto-Paper. Lihat rancangan lengkap di [AI_AGENT.md](AI_AGENT.md).
+
+---
+
+## 7. Indikator Keberhasilan (KPI)
+
+- Waktu muat awal halaman `< 1.5 detik` pada lingkungan lokal/CDN.
+- **0 error runtime/console** pada alur pilih token, ganti timeframe, pasang order Market/Limit, tutup posisi, dan reset demo.
+- Transisi visual antar pair dan update tick harga berjalan mulus tanpa freeze UI.
+- Status `svelte-check` bersih (**0 error, 0 warning**).

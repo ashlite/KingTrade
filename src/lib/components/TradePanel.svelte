@@ -1,0 +1,312 @@
+<script lang="ts">
+	import { SlidersHorizontal, Zap, ArrowDownUp, Bot } from '@lucide/svelte';
+	import { store, PRIORITY_FEES, SWAP_FEE_RATE } from '#lib/store.svelte.ts';
+	import { formatPrice, formatPriceRaw, formatQty, formatUsdc } from '#lib/market.ts';
+	import type { OrderSide, OrderType, PriorityTier } from '#lib/types.ts';
+
+	let side = $state<OrderSide>('buy');
+	let orderType = $state<OrderType>('market');
+	let amountInput = $state('250');
+	let limitPrice = $state('');
+	let slippagePct = $state(0.5);
+	let priority = $state<PriorityTier>('fast');
+	let showSettings = $state(false);
+	let lastTokenSymbol = '';
+
+	let token = $derived(store.selectedToken);
+	let holdingQty = $derived(store.holdings[token.symbol]?.amount ?? 0);
+	let availableBalance = $derived(side === 'buy' ? store.usdcBalance : holdingQty);
+
+	let numericAmount = $derived(Math.max(0, Number(amountInput) || 0));
+	let effectivePrice = $derived(
+		orderType === 'limit' && Number(limitPrice) > 0 ? Number(limitPrice) : token.price
+	);
+
+	let priorityFeeUsdc = $derived(PRIORITY_FEES[priority].solFee * store.solPrice);
+	let estimatedOutput = $derived(
+		side === 'buy'
+			? Math.max(0, (numericAmount * (1 - SWAP_FEE_RATE) - priorityFeeUsdc) / Math.max(effectivePrice, 1e-12))
+			: Math.max(0, numericAmount * effectivePrice * (1 - SWAP_FEE_RATE) - priorityFeeUsdc)
+	);
+	let swapFeeUsdc = $derived(
+		side === 'buy' ? numericAmount * SWAP_FEE_RATE : numericAmount * effectivePrice * SWAP_FEE_RATE
+	);
+	let insufficientBalance = $derived(
+		numericAmount > 0 && numericAmount > availableBalance + (side === 'buy' ? 1e-6 : 1e-8)
+	);
+
+	// Sync limit price input when user clicks Order Book row or switches token
+	$effect(() => {
+		if (store.limitPriceInput) {
+			orderType = 'limit';
+			limitPrice = formatPriceRaw(Number(store.limitPriceInput));
+			store.limitPriceInput = null;
+		}
+	});
+
+	$effect(() => {
+		if (store.selectedSymbol !== lastTokenSymbol) {
+			lastTokenSymbol = store.selectedSymbol;
+			limitPrice = formatPriceRaw(store.selectedToken.price);
+			amountInput = side === 'buy' ? '250' : '';
+		}
+	});
+
+	function switchSide(next: OrderSide) {
+		side = next;
+		amountInput = next === 'buy' ? '250' : holdingQty > 0 ? String(Number((holdingQty * 0.25).toFixed(4))) : '';
+	}
+
+	function setPercent(pct: number) {
+		const raw = availableBalance * pct;
+		if (raw <= 0) {
+			amountInput = '0';
+			return;
+		}
+		amountInput = side === 'buy' ? raw.toFixed(2) : Number(raw.toFixed(6)).toString();
+	}
+
+	function handleSubmit(e: SubmitEvent) {
+		e.preventDefault();
+		if (orderType === 'market') {
+			const ok = store.executeMarketOrder(token.symbol, side, numericAmount, slippagePct, priority);
+			if (ok && side === 'sell') {
+				amountInput = '';
+			}
+		} else {
+			const trigger = Number(limitPrice) || token.price;
+			const ok = store.placeLimitOrder(token.symbol, side, trigger, numericAmount, slippagePct);
+			if (ok) {
+				amountInput = side === 'buy' ? '250' : '';
+			}
+		}
+	}
+
+	const slippageOptions = [0.1, 0.5, 1.0, 2.0];
+</script>
+
+<section class="flex flex-col border-b border-slate-800/80 bg-[#0c1118] p-3">
+	<!-- Buy / Sell Tabs -->
+	<div class="mb-3 grid grid-cols-2 gap-1 rounded-lg bg-[#06090e] p-1">
+		<button
+			onclick={() => switchSide('buy')}
+			class="cursor-pointer rounded-md py-2 text-xs font-bold transition {side === 'buy'
+				? 'bg-emerald-500 text-[#06090e] shadow-sm shadow-emerald-500/25'
+				: 'text-slate-400 hover:text-slate-100'}"
+		>
+			Beli {token.symbol}
+		</button>
+		<button
+			onclick={() => switchSide('sell')}
+			class="cursor-pointer rounded-md py-2 text-xs font-bold transition {side === 'sell'
+				? 'bg-rose-500 text-white shadow-sm shadow-rose-500/25'
+				: 'text-slate-400 hover:text-slate-100'}"
+		>
+			Jual {token.symbol}
+		</button>
+	</div>
+
+	<!-- Order Type + Settings Toggle -->
+	<div class="mb-3 flex items-center justify-between">
+		<div class="flex items-center gap-1 rounded-md border border-slate-800/80 bg-[#06090e] p-0.5">
+			<button
+				onclick={() => (orderType = 'market')}
+				class="cursor-pointer rounded px-2.5 py-1 text-[11px] font-semibold transition {orderType === 'market'
+					? 'bg-slate-800 text-white'
+					: 'text-slate-400 hover:text-slate-200'}"
+			>
+				Market
+			</button>
+			<button
+				onclick={() => {
+					orderType = 'limit';
+					if (!limitPrice) limitPrice = formatPriceRaw(token.price);
+				}}
+				class="cursor-pointer rounded px-2.5 py-1 text-[11px] font-semibold transition {orderType === 'limit'
+					? 'bg-slate-800 text-white'
+					: 'text-slate-400 hover:text-slate-200'}"
+			>
+				Limit
+			</button>
+		</div>
+
+		<button
+			onclick={() => (showSettings = !showSettings)}
+			class="flex cursor-pointer items-center gap-1 rounded-md border border-slate-800 bg-[#06090e] px-2 py-1 text-[10px] font-semibold text-slate-300 transition hover:border-slate-700"
+		>
+			<SlidersHorizontal class="h-3 w-3 text-purple-400" />
+			<span class="font-mono">{slippagePct}%</span>
+		</button>
+	</div>
+
+	<!-- Slippage & Priority Settings Drawer -->
+	{#if showSettings}
+		<div class="mb-3 rounded-lg border border-slate-800 bg-[#070b11] p-2.5 text-[11px]">
+			<div class="mb-1.5 flex items-center justify-between">
+				<span class="font-medium text-slate-400">Toleransi Slippage</span>
+				<div class="flex gap-1">
+					{#each slippageOptions as opt (opt)}
+						<button
+							onclick={() => (slippagePct = opt)}
+							class="cursor-pointer rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold transition {slippagePct === opt
+								? 'bg-purple-500/25 text-purple-300 ring-1 ring-purple-500/40'
+								: 'bg-slate-800/70 text-slate-400 hover:text-white'}"
+						>
+							{opt}%
+						</button>
+					{/each}
+				</div>
+			</div>
+
+			<div class="flex items-center justify-between pt-1">
+				<span class="flex items-center gap-1 font-medium text-slate-400">
+					<Zap class="h-3 w-3 text-amber-400" /> Prioritas
+				</span>
+				<div class="flex gap-1">
+					{#each ['normal', 'fast', 'turbo'] as tier (tier)}
+						<button
+							onclick={() => (priority = tier as PriorityTier)}
+							class="cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-semibold transition {priority === tier
+								? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+								: 'bg-slate-800/70 text-slate-400 hover:text-white'}"
+						>
+							{PRIORITY_FEES[tier as PriorityTier].label}
+						</button>
+					{/each}
+				</div>
+			</div>
+		</div>
+	{/if}
+
+	<form onsubmit={handleSubmit} class="flex flex-col gap-2.5">
+		<!-- Limit Price Field -->
+		{#if orderType === 'limit'}
+			<div class="rounded-lg border border-slate-800 bg-[#06090e] px-3 py-2 focus-within:border-purple-500/60">
+				<div class="mb-1 flex items-center justify-between text-[10px] text-slate-500">
+					<span>Harga Limit</span>
+					<button
+						type="button"
+						onclick={() => (limitPrice = formatPriceRaw(token.price))}
+						class="cursor-pointer font-mono text-purple-400 hover:text-purple-300"
+					>
+						Gunakan Pasar ({formatPrice(token.price)})
+					</button>
+				</div>
+				<div class="flex items-center justify-between gap-2">
+					<input
+						type="number"
+						step="any"
+						min="0"
+						bind:value={limitPrice}
+						placeholder="0.00"
+						class="w-full bg-transparent font-mono text-sm font-bold tabular-nums text-white outline-none"
+					/>
+					<span class="shrink-0 text-xs font-semibold text-slate-400">USDC</span>
+				</div>
+			</div>
+		{/if}
+
+		<!-- Amount Input -->
+		<div
+			class="rounded-lg border bg-[#06090e] px-3 py-2 transition {insufficientBalance
+				? 'border-rose-500/70'
+				: 'border-slate-800 focus-within:border-emerald-500/50'}"
+		>
+			<div class="mb-1 flex items-center justify-between text-[10px]">
+				<span class="text-slate-500">Jumlah {side === 'buy' ? 'Bayar' : 'Jual'}</span>
+				<span class="font-mono text-slate-400">
+					Saldo:
+					<span class="font-semibold text-slate-200">
+						{side === 'buy' ? formatUsdc(store.usdcBalance) : `${formatQty(holdingQty)} ${token.symbol}`}
+					</span>
+				</span>
+			</div>
+			<div class="flex items-center justify-between gap-2">
+				<input
+					type="number"
+					step="any"
+					min="0"
+					bind:value={amountInput}
+					placeholder="0.00"
+					class="w-full bg-transparent font-mono text-base font-bold tabular-nums text-white outline-none"
+				/>
+				<span
+					class="shrink-0 rounded-md bg-slate-800/80 px-2 py-1 text-[11px] font-bold text-slate-200"
+				>
+					{side === 'buy' ? 'USDC' : token.symbol}
+				</span>
+			</div>
+		</div>
+
+		<!-- Percent Quick Buttons -->
+		<div class="grid grid-cols-4 gap-1.5">
+			{#each [0.25, 0.5, 0.75, 1] as pct (pct)}
+				<button
+					type="button"
+					onclick={() => setPercent(pct)}
+					class="cursor-pointer rounded-md border border-slate-800 bg-[#0d131c] py-1 font-mono text-[10px] font-semibold text-slate-300 transition hover:border-slate-600 hover:text-white"
+				>
+					{pct === 1 ? 'MAX' : `${pct * 100}%`}
+				</button>
+			{/each}
+		</div>
+
+		<!-- Output Estimate -->
+		<div class="flex items-center justify-between rounded-lg border border-slate-800/60 bg-[#090e15] px-3 py-2">
+			<div class="flex items-center gap-1.5 text-[11px] text-slate-400">
+				<ArrowDownUp class="h-3.5 w-3.5 text-slate-500" />
+				<span>Estimasi Terima</span>
+			</div>
+			<div class="text-right font-mono text-xs font-bold tabular-nums text-white">
+				{#if side === 'buy'}
+					{formatQty(estimatedOutput)} <span class="text-slate-400">{token.symbol}</span>
+				{:else}
+					{formatUsdc(estimatedOutput)}
+				{/if}
+			</div>
+		</div>
+
+		<!-- Fee Breakdown -->
+		<div class="space-y-1 px-0.5 text-[10px]">
+			<div class="flex items-center justify-between text-slate-500">
+				<span>Harga Eksekusi</span>
+				<span class="font-mono text-slate-300">{formatPrice(effectivePrice)}</span>
+			</div>
+			<div class="flex items-center justify-between text-slate-500">
+				<span>Biaya Router (0.1%)</span>
+				<span class="font-mono text-slate-300">{formatUsdc(swapFeeUsdc)}</span>
+			</div>
+			<div class="flex items-center justify-between text-slate-500">
+				<span>Biaya Prioritas ({PRIORITY_FEES[priority].label})</span>
+				<span class="font-mono text-slate-300">
+					{PRIORITY_FEES[priority].solFee} SOL (~{formatUsdc(priorityFeeUsdc)})
+				</span>
+			</div>
+		</div>
+
+		<!-- CTA -->
+		<button
+			type="submit"
+			disabled={numericAmount <= 0 || insufficientBalance}
+			class="mt-1 flex h-10 w-full cursor-pointer items-center justify-center rounded-lg text-xs font-extrabold tracking-wide transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 {side === 'buy'
+				? 'bg-emerald-500 text-[#06090e] shadow-lg shadow-emerald-500/20 hover:bg-emerald-400'
+				: 'bg-rose-500 text-white shadow-lg shadow-rose-500/20 hover:bg-rose-400'}"
+		>
+			{#if insufficientBalance}
+				Saldo Tidak Mencukupi
+			{:else if orderType === 'limit'}
+				Pasang Limit {side === 'buy' ? 'Beli' : 'Jual'} {token.symbol}
+			{:else}
+				{side === 'buy' ? 'Beli' : 'Jual'} {token.symbol} Sekarang
+			{/if}
+		</button>
+
+		<a
+			href="/agent"
+			class="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-purple-500/30 bg-purple-500/10 text-[11px] font-semibold text-purple-200 transition hover:bg-purple-500/20"
+		>
+			<Bot class="h-3.5 w-3.5" />
+			<span>Diskusikan {token.symbol} di AI Trading Room</span>
+		</a>
+	</form>
+</section>
