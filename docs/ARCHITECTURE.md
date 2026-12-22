@@ -22,25 +22,41 @@ Dokumen ini menjelaskan struktur teknis, alur data, API internal, manajemen stat
 
 ```text
 d:\WEB\King Trade\
+├── .githooks/
+│   └── commit-msg                  # Hook validasi Conventional Commits
+├── .gitmessage                     # Template pesan commit (git commit tanpa -m)
+├── CHANGELOG.md                    # Riwayat rilis (dibuat dari src/lib/changelog.json)
 ├── docs/
 │   ├── PRD.md                      # Dokumen kebutuhan produk & roadmap
-│   └── ARCHITECTURE.md             # Dokumentasi arsitektur & teknis
+│   ├── ARCHITECTURE.md             # Dokumentasi arsitektur & teknis
+│   ├── AI_AGENT.md                 # Desain Agentic Auto-Trader (10 modul OpenRouter)
+│   └── GIT_WORKFLOW.md             # Konvensi commit, branching, SemVer, rilis & tag
+├── scripts/
+│   └── release.ts                  # Otomasi rilis: bump versi, changelog, commit, tag
 ├── src/
 │   ├── app.html                    # Shell HTML gelap + font Inter & JetBrains Mono
 │   ├── routes/
 │   │   ├── layout.css              # Token Tailwind v4, scrollbar, utilitas flash
-│   │   ├── +layout.svelte          # Root layout & favicon
-│   │   ├── +page.svelte            # Grid utama terminal + drawer mobile + toast
+│   │   ├── +layout.svelte          # Root layout, favicon, toast global, modal changelog
+│   │   ├── +page.svelte            # Grid utama terminal + drawer mobile
+│   │   ├── agent/+page.svelte      # Halaman AI Trading Room (/agent)
 │   │   └── api/
 │   │       ├── prices/+server.ts   # Proxy harga CoinGecko (cache 20s + fallback)
-│   │       └── candles/+server.ts  # Proxy kline Binance (cache 25s + fallback)
+│   │       ├── candles/+server.ts  # Proxy kline Binance (cache 25s + fallback)
+│   │       └── agent/              # Endpoint model, scan, wallet, debate, weekly review
 │   └── lib/
 │       ├── types.ts                # Definisi tipe TypeScript domain trading
 │       ├── tokens.ts               # Katalog kurasi 9 token ekosistem Solana
 │       ├── market.ts               # Formatter angka, SMA, order book & candle generator
 │       ├── store.svelte.ts         # State engine reaktif (Svelte 5 runes + localStorage)
+│       ├── changelog.json          # Sumber data versi & changelog (UI + CHANGELOG.md)
+│       ├── changelog.ts            # Tipe changelog, metadata kategori, APP_VERSION
+│       ├── changelog.svelte.ts     # State global modal Versi & Changelog
+│       ├── agent/                  # defaults.ts, store.svelte.ts, types.ts (agen AI)
+│       ├── server/openrouter.ts    # Klien OpenRouter
 │       └── components/
-│           ├── TopNav.svelte
+│           ├── TopNav.svelte       # Navigasi atas + badge versi aplikasi
+│           ├── ChangelogModal.svelte # Modal Versi & Changelog
 │           ├── TokenList.svelte
 │           ├── TokenHeader.svelte
 │           ├── TradingChart.svelte
@@ -48,7 +64,7 @@ d:\WEB\King Trade\
 │           ├── TradePanel.svelte
 │           ├── PortfolioDock.svelte
 │           └── WalletModal.svelte
-├── package.json                    # Script dev/build/preview memakai `bun --bun vite`
+├── package.json                    # Script dev/build/check/release
 ├── tsconfig.json
 └── vite.config.ts
 ```
@@ -146,6 +162,10 @@ bun run build
 
 # Pratinjau hasil build produksi
 bun run preview
+
+# Rilis versi baru (bump versi, regenerate CHANGELOG.md, commit rilis + annotated tag)
+bun run release patch   # atau: minor | major | versi eksplisit (mis. 1.2.0)
+bun run release minor --dry-run   # simulasi tanpa mengubah file/Git
 ```
 
 > **Catatan Adapter Bun:** Skrip `dev`, `build`, dan `preview` di `package.json` dikonfigurasi dengan `bun --bun vite ...` karena `@sveltejs/adapter-bun` mengharuskan build berjalan di atas runtime Bun.
@@ -186,7 +206,20 @@ Checklist sebelum merilis perubahan baru:
 1. Jalankan `bun run check` — pastikan `0 errors` dan `0 warnings`.
 2. Jalankan `bun run build` — pastikan SSR, client bundle, dan `@sveltejs/adapter-bun` selesai tanpa error.
 3. Buka aplikasi di browser dan verifikasi:
-   - Status HTTP `/`, `/api/prices`, dan `/api/candles` bernilai `200`.
+   - Status HTTP `/`, `/agent`, `/api/prices`, dan `/api/candles` bernilai `200`.
    - Tidak ada error di console browser.
    - Pergantian pair dan timeframe memperbarui grafik candlestick dengan harga yang selaras.
    - Eksekusi Market Buy/Sell, pemasangan & pembatalan Limit Order, serta `Reset Demo` berfungsi benar dan tersimpan setelah refresh halaman.
+   - Badge versi di `TopNav` membuka modal **Versi & Changelog** dan menampilkan rilis terbaru.
+4. Pastikan `[Unreleased]` di `src/lib/changelog.json` sudah mencatat perubahan, lalu jalankan `bun run release patch|minor|major` dan `git push origin main --follow-tags` (lihat [GIT_WORKFLOW.md](GIT_WORKFLOW.md)).
+
+---
+
+## 10. Versi, Changelog & Alur Rilis
+
+- **Sumber versi tunggal:** `package.json` (`version`). `src/lib/changelog.ts` mengekspor nilainya sebagai `APP_VERSION`, yang ditampilkan sebagai badge di `TopNav.svelte` pada halaman `/` dan `/agent`.
+- **Sumber changelog tunggal:** `src/lib/changelog.json` berisi array `entries` (`version`, `date`, `title`, `changes[{ type, text }]`). Kategori: `added`, `changed`, `deprecated`, `removed`, `fixed`, `security`. Entri `Unreleased` yang masih kosong tidak ditampilkan di UI.
+- **Tampilan aplikasi:** `ChangelogModal.svelte` dipasang sekali di `+layout.svelte` dan dikontrol oleh state global `changelogModal` (`src/lib/changelog.svelte.ts`). Tombol badge versi di `TopNav.svelte` memanggil `openChangelog()`; modal dapat ditutup lewat tombol, backdrop, atau tombol `Esc`.
+- **Sinkronisasi dokumen:** `scripts/release.ts` (`bun run release <patch|minor|major|x.y.z>`) memindahkan entri `Unreleased` → rilis bertanggal, memperbarui `package.json`, membuat ulang `CHANGELOG.md`, menjalankan `bun run check` + `bun run build`, lalu membuat commit `chore(release): rilis vX.Y.Z` dan annotated tag `vX.Y.Z`.
+- **Penegakan konvensi:** `.githooks/commit-msg` memvalidasi format Conventional Commits; `.gitmessage` menyediakan template. Aktifkan sekali per clone dengan `git config core.hooksPath .githooks` dan `git config commit.template .gitmessage`.
+- **Dokumentasi lengkap:** [GIT_WORKFLOW.md](GIT_WORKFLOW.md) dan [CHANGELOG.md](../CHANGELOG.md).

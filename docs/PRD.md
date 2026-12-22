@@ -1,6 +1,6 @@
 # Product Requirements Document (PRD) — King Trade
 
-**Versi Dokumen:** 1.0  
+**Versi Dokumen:** 1.1  
 **Tanggal:** 22 Desember 2026  
 **Produk:** King Trade — Terminal Trading Solana  
 **Status:** MVP Aktif (Mode Paper Trading)
@@ -45,6 +45,7 @@ Aplikasi dibangun menggunakan **Bun** dan **SvelteKit (Svelte 5)** dengan tampil
 - Identitas **King Trade** dengan indikator status feed (**Harga Live** / **Simulasi Real-Time**) dan estimasi TPS jaringan Solana.
 - Indikator badge **Mode Paper Trading**.
 - Ringkasan **Total Ekuitas** dan **Unrealized PnL** secara real-time.
+- Tombol badge versi aplikasi (`vX.Y.Z`) yang membuka modal **Versi & Changelog**.
 - Tombol sinkronisasi harga manual dan tombol **Hubungkan Dompet**.
 
 ### 4.2 Pasar Solana & Watchlist (`TokenList`)
@@ -93,6 +94,12 @@ Aplikasi dibangun menggunakan **Bun** dan **SvelteKit (Svelte 5)** dengan tampil
 ### 4.8 Modal Dompet Solana (`WalletModal`)
 - Pilihan koneksi: **Paper Trading Wallet** (direkomendasikan), **Phantom**, **Solflare**, dan **Backpack** (deteksi provider ekstensi browser).
 - Tidak pernah menandatangani atau menarik dana asli pada versi v1.0.
+
+### 4.9 Versi Aplikasi & Changelog (`ChangelogModal`)
+- Badge versi (`vX.Y.Z`) di navigasi atas yang dapat diklik untuk membuka modal **Versi & Changelog** di halaman Terminal (`/`) maupun AI Agent (`/agent`).
+- Menampilkan versi aktif (SemVer dari `package.json`), tanggal rilis terbaru, ringkasan rilis, serta daftar perubahan per kategori (`Ditambahkan`, `Diubah`, `Usang`, `Dihapus`, `Diperbaiki`, `Keamanan`).
+- Modal dapat ditutup melalui tombol tutup, klik backdrop, atau tombol `Esc`.
+- Sumber data tunggal: `src/lib/changelog.json`; `CHANGELOG.md` dibuat otomatis saat rilis dan setiap rilis diberi annotated tag Git `vX.Y.Z` (lihat [GIT_WORKFLOW.md](GIT_WORKFLOW.md)).
 
 ---
 
