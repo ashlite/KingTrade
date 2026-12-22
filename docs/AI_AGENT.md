@@ -61,7 +61,7 @@ flowchart TD
 ### A. Modul Pencari Peluang & Pemicu (Discovery)
 | ID Modul | Nama | Tugas Utama | Sumber Data |
 | --- | --- | --- | --- |
-| `opportunity_scanner` | **Daily Opportunity Finder** | Memindai pasar Solana secara terjadwal (misal tiap pagi/interval 4 jam), menyaring lonjakan volume, likuiditas sehat, dan momentum harga untuk memilih **3–5 kandidat terbaik** sebelum masuk diskusi multi-agen. | DexScreener Trending, `/api/prices`, `/api/candles` |
+| `opportunity_scanner` | **Daily Opportunity Finder** | Memindai pasar Solana secara terjadwal (misal tiap pagi/interval 4 jam), menyaring lonjakan volume, likuiditas sehat, dan momentum harga untuk memilih **3–5 kandidat terbaik** sebelum masuk diskusi multi-agen. | Jupiter Token API v2 via `/api/markets` (250 koin market cap teratas dikirim ke scanner), `/api/candles` |
 | `smart_money` | **Whale & Smart Money Tracker** | Memantau wallet referensi/smart money secara berkelanjutan. Jika terjadi **akumulasi/swap signifikan** yang lolos filter, otomatis mengirim sinyal peluang ke **Antrean Peluang → Auto-Trade Pipeline**. | Helius Enhanced TX / Solana RPC / Watchlist Wallet |
 
 ### B. Modul Analis (Round 1 — Paralel)

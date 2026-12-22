@@ -1,6 +1,6 @@
 # King Trade — Terminal Trading Solana
 
-**Versi:** `1.2.0` (Semantic Versioning) — riwayat lengkap ada di [CHANGELOG.md](CHANGELOG.md) dan di modal **Versi & Changelog** dalam aplikasi.
+**Versi:** `1.3.0` (Semantic Versioning) — riwayat lengkap ada di [CHANGELOG.md](CHANGELOG.md) dan di modal **Versi & Changelog** dalam aplikasi.
 
 Aplikasi web terminal trading ekosistem **Solana** dalam **Mode Paper Trading**, dibangun dengan **Bun**, **SvelteKit 3 (Svelte 5 Runes)**, **Tailwind CSS v4**, dan **TradingView Lightweight Charts v5**. Aplikasi **tertutup untuk umum**: seluruh halaman dan API berada di balik login **Firebase Authentication** dan persetujuan **Admin Master** yang datanya tersimpan di **Cloud Firestore**.
 
@@ -17,7 +17,7 @@ Aplikasi web terminal trading ekosistem **Solana** dalam **Mode Paper Trading**,
 
 - **Autentikasi Firebase & Akses Tertutup** — login email/kata sandi, Google, dan reset kata sandi. Pengguna baru berstatus *menunggu persetujuan*; hanya pengguna `approved` yang dapat mengakses Terminal, AI Trading Room, dan API.
 - **Admin Master & Panel Admin (`/admin`)** — pengguna pertama otomatis menjadi Admin Master: menyetujui/menangguhkan pengguna, mencari & memfilter pengguna, memantau pemakaian AI harian, serta mengatur **limit kuota AI** (`dailyAiRuns`, `dailyAiCostUsd`) per pengguna.
-- **Pasar & Watchlist Solana** (`SOL`, `JUP`, `RAY`, `WIF`, `BONK`, `JTO`, `PYTH`, `ORCA`, `POPCAT`) dengan pencarian, filter kategori, favorit, dan sparkline.
+- **Pasar Solana Lengkap** — ±1.500+ koin Solana dari Jupiter Token API v2 (cache 60 detik) lengkap dengan harga, perubahan 24 jam, volume, likuiditas, dan market cap; selalu diurutkan berdasarkan market cap terbesar per kategori (Semua, Favorit, L1, DeFi, Meme, Oracle, Stable, Lainnya), pencarian simbol/nama/mint, favorit, dan daftar bertahap tanpa mini sparkline.
 - **Grafik Candlestick Real-Time** dengan timeframe `1m`–`1H`, histogram volume, indikator `MA(7/25)`, dan OHLCV readout.
 - **Trade Panel (Market & Limit)** dengan pengaturan slippage, biaya prioritas (`Normal`, `Cepat`, `Turbo`), dan estimasi output.
 - **Order Book & Transaksi Terbaru** dengan klik harga untuk mengisi form Limit Order.
@@ -51,7 +51,7 @@ Jika env Firebase belum lengkap, aplikasi menampilkan layar panduan setup dan **
 
 ## Versi & Changelog di Aplikasi
 
-- **Versi aplikasi** dibaca dari `package.json` (`version`) dan ditampilkan sebagai badge `v1.2.0` di `TopNav` (halaman `/`, `/agent`, `/admin`), pada layar login, dan di footer Panel Admin. Klik badge tersebut untuk membuka modal **Versi & Changelog**.
+- **Versi aplikasi** dibaca dari `package.json` (`version`) dan ditampilkan sebagai badge `v1.3.0` di `TopNav` (halaman `/`, `/agent`, `/admin`), pada layar login, dan di footer Panel Admin. Klik badge tersebut untuk membuka modal **Versi & Changelog**.
 - **Modal Versi & Changelog** tersedia di semua layar (termasuk sebelum login) dan menampilkan versi aktif, tanggal rilis terbaru, ringkasan rilis, serta daftar perubahan per kategori: `Ditambahkan`, `Diubah`, `Usang`, `Dihapus`, `Diperbaiki`, dan `Keamanan`.
 - **Sumber data tunggal:** `src/lib/changelog.json`. File ini dipakai oleh modal aplikasi dan oleh skrip rilis untuk membuat ulang [CHANGELOG.md](CHANGELOG.md).
 - **Setiap perubahan wajib dicatat** di bagian `Unreleased` pada `src/lib/changelog.json`. Saat rilis, `bun run release <patch|minor|major>` memindahkan entri tersebut menjadi versi baru, memperbarui `package.json`, membuat ulang `CHANGELOG.md`, membuat commit `chore(release): rilis vX.Y.Z`, dan annotated tag `vX.Y.Z`.

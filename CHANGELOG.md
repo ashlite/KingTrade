@@ -6,6 +6,24 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ## [Unreleased]
 
+Rilis v1.3.0: daftar lengkap koin Solana dari Jupiter API, urut market cap, dan penghapusan mini sparkline.
+
+### Ditambahkan
+
+- Pasar Solana di terminal kini memuat ±1.500+ koin verified dari Jupiter Token API v2 melalui endpoint /api/markets (cache server 60 detik, bisa dipaksa segar lewat tombol refresh): harga, perubahan 24 jam, volume, likuiditas, market cap, kategori, dan pencarian simbol/nama/mint.
+
+### Diubah
+
+- Daftar pasar selalu diurutkan berdasarkan market cap terbesar — termasuk saat memilih kategori (Semua, Favorit, L1, DeFi, Meme, Oracle, Stable, Lainnya). Baris menampilkan kapitalisasi pasar di bawah simbol dan dirender bertahap 100 baris dengan tombol Tampilkan lebih banyak.
+
+### Dihapus
+
+- Mini sparkline di sebelah harga dihapus dari TokenList beserta data sparkline di tipe dan store, sehingga nama/simbol token tidak lagi terpotong.
+
+### Diperbaiki
+
+- Grafik token baru memakai candle simulasi yang di-anchor ke harga live token masing-masing (tidak lagi meminjam candle SOL), format harga mikro menampilkan hingga 14 desimal, dan scanner AI hanya mengirim 250 koin bermarket cap terbesar agar prompt tetap ringkas.
+
 ## [1.2.0] - 2026-12-23
 
 Rilis v1.2.0: katalog model OpenRouter terbaru dengan cache berkala, dropdown model yang bisa dicari, dan preset dinamis.

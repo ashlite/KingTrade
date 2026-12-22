@@ -1,7 +1,7 @@
 # Product Requirements Document (PRD) — King Trade
 
-**Versi Dokumen:** 1.2  
-**Tanggal:** 22 Desember 2026  
+**Versi Dokumen:** 1.3  
+**Tanggal:** 23 Desember 2026  
 **Produk:** King Trade — Terminal Trading Solana  
 **Status:** MVP Aktif (Mode Paper Trading)
 
@@ -50,11 +50,14 @@ Aplikasi dibangun menggunakan **Bun** dan **SvelteKit (Svelte 5)** dengan tampil
 - Tombol sinkronisasi harga manual dan tombol **Hubungkan Dompet**.
 
 ### 4.2 Pasar Solana & Watchlist (`TokenList`)
-- Daftar 9 token ekosistem Solana dengan harga terkini, perubahan 24 jam, volume 24 jam, kategori (`L1`, `DeFi`, `Meme`, `Oracle`), dan mini sparkline SVG.
-- Pencarian berdasarkan simbol, nama token, atau alamat mint Solana.
-- Filter kategori: `Semua`, `Favorit`, `DeFi`, `Meme`, `L1`.
+- Daftar komprehensif koin Solana dari **Jupiter Token API v2** (`tag=verified`): ±1.500+ koin unik berharga (mint, nama, simbol, kategori, harga, perubahan 24 jam, volume 24 jam, likuiditas, kapitalisasi pasar). Token saham/RWA tokenized dan token tanpa harga dikecualikan.
+- Katalog di-cache server **60 detik** (endpoint `/api/markets`, bisa dipaksa segar dengan tombol refresh) dengan fallback ke katalog terakhir/9 token legacy.
+- Selalu diurutkan berdasarkan **market cap terbesar**, termasuk saat memilih kategori; baris menampilkan kapitalisasi pasar di bawah simbol.
+- Pencarian berdasarkan simbol, nama token, atau alamat mint Solana (mencakup seluruh koin di katalog).
+- Filter kategori: `Semua`, `Favorit`, `L1`, `DeFi`, `Meme`, `Oracle`, `Stable`, `Lainnya`.
+- Render bertahap 100 baris dengan tombol **Tampilkan lebih banyak** agar daftar ribuan koin tetap ringan; mini sparkline di sebelah harga dihapus agar nama token tidak terpotong.
 - Fitur **Favorit** (bintang) tersimpan di `localStorage`.
-- Flash warna hijau/merah setiap terjadi perubahan tick harga.
+- Flash warna hijau/merah setiap terjadi perubahan tick harga (hanya token relevan: terpilih, dipegang, order terbuka, dan 40 market cap teratas).
 - Drawer responsif pada tampilan mobile.
 
 ### 4.3 Header Pair Aktif (`TokenHeader`)

@@ -179,7 +179,7 @@ users/{uid}                    → {
 | Zona waktu reset | **WIB (UTC+7)** — kuota direset setiap pukul **00:00 WIB** (`todayWib()`). |
 | Cakupan limit | Aksi AI di `/api/agent/scan-opportunities`, `/api/agent/analyze-wallet`, `/api/agent/debate-trade`, `/api/agent/weekly-review`. |
 | Penghitungan | Setiap aksi = **1 run** + estimasi biaya OpenRouter (`estimatedCostUsd`; debat menjumlahkan seluruh panggilan LLM). Dalam mode simulasi (tanpa `OPENROUTER_API_KEY`) biaya = $0 namun run tetap dihitung. |
-| Bukan aksi AI | `/api/agent/models`, `/api/prices`, `/api/candles` tidak mengurangi kuota. |
+| Bukan aksi AI | `/api/agent/models`, `/api/markets`, `/api/prices`, `/api/candles` tidak mengurangi kuota. |
 | Pemeriksaan | Sebelum aksi AI dimulai; jika habis → `429` dengan kode `AI_RUN_LIMIT` atau `AI_COST_LIMIT` dan pesan yang tampil sebagai toast di UI. |
 | Batas nilai | `dailyAiRuns`: bilangan bulat `0–100000`; `dailyAiCostUsd`: angka `0–1000`. Nilai `0` memblokir aksi AI pengguna. |
 | Admin Master | Bebas kuota (tetap tercatat di statistik). |
@@ -202,7 +202,8 @@ users/{uid}                    → {
 | `GET /api/auth/me` | ID token valid | Polling status persetujuan, limit, dan pemakaian terbaru |
 | `GET /api/admin/users` | Approved + `role: admin` | Daftar seluruh pengguna + statistik |
 | `PATCH /api/admin/users/[uid]` | Approved + `role: admin` | Ubah `status` (`approved`/`suspended`) dan/atau `limits` |
-| `GET /api/prices`, `GET /api/candles` | Approved | Proxy harga CoinGecko & candle Binance |
+| `GET /api/markets`, `GET /api/candles` | Approved | Katalog koin Solana dari Jupiter Token API v2 (cache 60 detik) & candle Binance/simulasi; `GET /api/prices` (legacy CoinGecko) tetap tersedia |
+| `GET /api/prices` | Approved | Endpoint legacy harga CoinGecko untuk 9 token fallback |
 | `GET /api/agent/models` | Approved | Katalog model OpenRouter |
 | `POST /api/agent/scan-opportunities` | Approved + kuota | Aksi AI (1 run + biaya) |
 | `POST /api/agent/analyze-wallet` | Approved + kuota | Aksi AI (1 run + biaya) |

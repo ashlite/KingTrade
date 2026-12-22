@@ -54,12 +54,13 @@ d:\WEB\King Trade\
 │   │       ├── health/+server.ts   # Healthcheck publik (Docker)
 │   │       ├── auth/               # config, session (bootstrap), me (polling profil)
 │   │       ├── admin/users/        # GET daftar pengguna, PATCH [uid] status & limit
-│   │       ├── prices/+server.ts   # Proxy harga CoinGecko (cache 20s + fallback)
-│   │       ├── candles/+server.ts  # Proxy kline Binance (cache 25s + fallback)
+│   │       ├── markets/+server.ts  # Katalog koin Solana (Jupiter Token API v2, cache 60s)
+│   │       ├── prices/+server.ts   # Legacy: proxy harga CoinGecko 9 token fallback (cache 20s)
+│   │       ├── candles/+server.ts  # Proxy kline Binance legacy / candle simulasi token lain
 │   │       └── agent/              # Endpoint model, scan, wallet, debate, weekly review
 │   └── lib/
 │       ├── types.ts                # Definisi tipe TypeScript domain trading
-│       ├── tokens.ts               # Katalog kurasi 9 token ekosistem Solana
+│       ├── tokens.ts               # 9 token legacy (fallback + metadata Binance/CoinGecko)
 │       ├── market.ts               # Formatter angka, SMA, order book & candle generator
 │       ├── store.svelte.ts         # State engine reaktif (Svelte 5 runes + localStorage)
 │       ├── api.ts                  # apiFetch (Bearer ID token) + readApiError
@@ -71,7 +72,8 @@ d:\WEB\King Trade\
 │       ├── changelog.svelte.ts     # State global modal Versi & Changelog
 │       ├── agent/                  # defaults.ts, store.svelte.ts, types.ts (agen AI)
 │       ├── server/
-│       │   ├── openrouter.ts       # Klien OpenRouter + hasOpenRouterKey
+│       │   ├── openrouter.ts       # Klien OpenRouter + katalog model + hasOpenRouterKey
+│       │   ├── markets.ts          # Katalog koin Solana dari Jupiter Token API v2 (cache 60s)
 │       │   ├── firebase.ts         # Verifikasi ID token (jose) + Firestore REST (service account)
 │       │   └── auth.ts             # Bootstrap Admin Master, approval, kuota AI, admin user ops
 │       └── components/
@@ -103,12 +105,12 @@ d:\WEB\King Trade\
 flowchart LR
     U["Browser / UI"] -- "1. Login" --> FA["Firebase Auth Web SDK"]
     FA -- "2. Bearer ID token" --> HK["hooks.server.ts\nverifikasi token + status approved"]
-    HK --> P["GET /api/prices (Cache 20s)"]
+    HK --> M["GET /api/markets (Cache 60s)"]
     HK --> C["GET /api/candles (Cache 25s)"]
     HK --> AG["/api/agent/*\n(cek kuota AI harian)"]
-    CG["CoinGecko API"] --> P
+    JP["Jupiter Token API v2"] --> M
     BN["Binance Klines API"] --> C
-    P --> S["TradingStore (store.svelte.ts)"]
+    M --> S["TradingStore (store.svelte.ts)"]
     S <--> LS["localStorage (king-trade-solana-v1)"]
     S --> UI["Komponen UI (TopNav, TokenList, TradePanel, PortfolioDock)"]
     C --> CH["TradingChart (rawCandles + lightweight-charts)"]
@@ -120,33 +122,27 @@ flowchart LR
 
 ### Detail Endpoint Internal
 
-#### `GET /api/prices`
-- **Sumber utama:** CoinGecko `simple/price` untuk seluruh `coingeckoId` di `src/lib/tokens.ts`.
-- **Caching:** In-memory cache selama **20 detik** untuk menghindari CORS dan rate limit.
-- **Timeout:** 5 detik.
-- **Respons:**
-  ```json
-  {
-    "timestamp": 1797954835934,
-    "source": "live",
-    "prices": {
-      "SOL": {
-        "price": 57.69,
-        "change24h": -0.02,
-        "volume24h": 2120146410,
-        "marketCap": 34373562913
-      }
-    }
-  }
-  ```
-- **Fallback:** Jika API gagal dan cache kosong, mengembalikan baseline token dengan `source: "fallback"`.
+#### `GET /api/markets` (dan `?refresh=1`)
+- **Sumber utama:** Jupiter Token API v2 `https://lite-api.jup.ag/tokens/v2/tag?query=verified` (±3.800 token verified; difilter menjadi ±1.500+ koin kripto unik berharga).
+- **Filter & normalisasi (`src/lib/server/markets.ts`):**
+  - Token saham/RWA tokenized (tag `stocks`, `xstocks`, `equities`, `rwa`, `prestocks`, `commodities`, `ondo`) dikecualikan.
+  - Token tanpa harga (`usdPrice <= 0`) / tanpa simbol dilewati; simbol dinormalisasi uppercase; duplikat simbol diambil market cap/volume terbesar.
+  - 9 token legacy (`INITIAL_TOKENS`) dipetakan berdasarkan mint agar simbol (`WIF`, `BONK`, dll.), kategori, warna, `binanceSymbol`, dan `coingeckoId` tetap kompatibel dengan state trading/favorit lama.
+  - Kategori dari tag Jupiter: `stable` → `Stable`, `meme` → `Meme`, `defi`/`lst` → `DeFi`, `major` → `L1`, sisanya `Lainnya` (PYTH legacy tetap `Oracle`).
+  - `high24h`/`low24h` diperkirakan dari harga & perubahan 24 jam karena Jupiter tidak menyediakan high/low 24j.
+- **Urutan:** market cap menurun, lalu volume 24 jam menurun.
+- **Caching:** in-memory **60 detik** (`?refresh=1` memaksa ambil ulang); jika gagal, server memakai cache live terakhir (`stale: true`), lalu fallback 9 token legacy (`source: "fallback"`).
+- **Timeout:** 12 detik.
+- **Respons:** `{ timestamp, fetchedAt, source, cached, stale, tokens: SolanaToken[] }` dengan field `symbol`, `name`, `mint`, `category`, `accent`, `decimals`, `price`, `change24h`, `high24h`, `low24h`, `volume24h`, `liquidity`, `marketCap`, `lastDirection`.
+- **Legacy:** `GET /api/prices` (CoinGecko, cache 20 detik) tetap ada untuk kompatibilitas 9 token fallback namun tidak lagi dipakai terminal.
 
 #### `GET /api/candles?symbol=SOL&tf=15m&price=57.69`
-- **Sumber utama:** Binance `api/v3/klines` (160 candle terakhir) untuk token yang memiliki `binanceSymbol`.
+- **Sumber utama:** Binance `api/v3/klines` (160 candle terakhir) hanya untuk 9 token legacy yang memiliki `binanceSymbol`.
+- **Token lain:** seluruh koin lain memakai candle simulasi deterministik yang di-anchor ke `price` live token tersebut (tidak lagi meminjam candle SOL).
 - **Timeframe yang didukung:** `1m`, `5m`, `15m`, `1h`, `4h`, `1d`.
-- **Caching:** In-memory cache per `${symbol}:${tf}` selama **25 detik**.
+- **Caching:** in-memory cache per `${symbol}:${tf}` selama **25 detik**.
 - **Deteksi Drift Harga:** Jika sumber cache adalah `simulated` dan harga penutupan terakhir berbeda `> 5%` dari parameter `price`, server otomatis menghasilkan ulang rangkaian candle agar selaras dengan harga live terbaru.
-- **Fallback:** Fungsi `generateCandles()` di `src/lib/market.ts` membentuk 160 candle deterministik yang berakhir tepat pada `targetPrice`.
+- **Fallback:** Fungsi `generateCandles()` di `src/lib/market.ts` membentuk 160 candle deterministik dengan seed dari simbol token yang berakhir tepat pada `targetPrice`.
 
 > **Proteksi:** Sejak v1.1.0 seluruh endpoint `/api/*` (kecuali `/api/health`, `/api/auth/config`, `/api/auth/session`, dan `/api/auth/me`) mewajibkan Bearer ID token Firebase pengguna berstatus `approved` melalui `src/hooks.server.ts`. Rincian endpoint auth, admin, dan kuota AI ada di bagian 11.
 
@@ -156,9 +152,9 @@ flowchart LR
 
 `TradingStore` menggunakan Svelte 5 runes (`$state` dan `$derived`):
 - **Siklus Update Harga:**
-  - `syncPricesFromApi()` berjalan saat inisialisasi dan setiap **30 detik**.
-  - `applyMicroTicks()` berjalan setiap **2 detik** untuk simulasi pergerakan real-time, pembaruan sparkline, dan estimasi TPS.
-  - Jika harga live melompat `> 10%` dibanding `prevPrice` (misal dari baseline ke harga API pertama kali), `high24h`, `low24h`, dan `sparkline` otomatis disesuaikan ke skala harga live.
+  - `syncPricesFromApi(force?)` mengambil `GET /api/markets` saat inisialisasi dan setiap **60 detik** (tombol refresh TopNav memanggil dengan `force=true` / `?refresh=1`), lalu mengganti `tokens` dengan katalog terbaru dan mempertahankan arah harga (`prevPrice`, `lastDirection`). Lookup token memakai derived map `tokenBySymbol`.
+  - `applyMicroTicks()` berjalan setiap **2 detik** hanya untuk token relevan (token terpilih, holdings, order terbuka, dan 40 market cap teratas) agar daftar ±1.500 token tetap ringan; sparkline sudah dihapus.
+  - Harga live dari Jupiter langsung menggantikan baseline token legacy saat fetch pertama berhasil (`high24h`/`low24h` berasal dari server).
 - **Eksekusi Order & Limit Auto-Fill:**
   - `executeMarketOrder()`: menghitung slippage simulasi, biaya router (`0.1%`), biaya prioritas dalam SOL→USDC, memperbarui saldo & `avgEntry`, lalu mencatat ke `trades`.
   - `placeLimitOrder()`: mengunci dana (USDC untuk beli / token untuk jual) dan menambahkan order ke `openOrders`.
@@ -240,11 +236,12 @@ Checklist sebelum merilis perubahan baru:
 1. Jalankan `bun run check` — pastikan `0 errors` dan `0 warnings`.
 2. Jalankan `bun run build` — pastikan SSR, client bundle, dan `@sveltejs/adapter-bun` selesai tanpa error.
 3. Buka aplikasi di browser dan verifikasi:
-   - Tanpa login: `/api/prices` & `/api/agent/models` mengembalikan `401 UNAUTHENTICATED`; `/api/health` & `/api/auth/config` mengembalikan `200`.
+   - Tanpa login: `/api/markets`, `/api/prices`, `/api/candles` & `/api/agent/models` mengembalikan `401 UNAUTHENTICATED`; `/api/health` & `/api/auth/config` mengembalikan `200`.
    - Jika env Firebase belum lengkap: tampil layar panduan setup, bukan konten aplikasi.
    - Login pengguna pertama → otomatis menjadi Admin Master dan dapat membuka `/admin`; pengguna kedua → layar menunggu persetujuan; setelah disetujui → aplikasi terbuka.
    - Badge kuota AI di menu akun & `/agent` bertambah setelah aksi AI; limit yang habis menghasilkan toast `429` (`AI_RUN_LIMIT` / `AI_COST_LIMIT`).
-   - Status HTTP `/`, `/agent`, `/admin`, `/api/prices`, dan `/api/candles` bernilai `200` setelah login approved.
+   - Status HTTP `/`, `/agent`, `/admin`, `/api/markets`, `/api/prices`, dan `/api/candles` bernilai `200` setelah login approved.
+   - Daftar Pasar Solana memuat ±1.500+ koin, urut market cap terbesar per kategori, pencarian menemukan token apa pun, tombol **Tampilkan lebih banyak** bekerja, dan tidak ada sparkline di samping harga.
    - Tidak ada error di console browser.
    - Pergantian pair dan timeframe memperbarui grafik candlestick dengan harga yang selaras.
    - Eksekusi Market Buy/Sell, pemasangan & pembatalan Limit Order, serta `Reset Demo` berfungsi benar dan tersimpan setelah refresh halaman.
