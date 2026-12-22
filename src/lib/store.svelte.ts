@@ -125,7 +125,11 @@ class TradingStore {
 	);
 
 	init() {
-		if (this.hydrated || typeof window === 'undefined') return;
+		if (typeof window === 'undefined') return;
+		if (this.hydrated) {
+			if (!this.tickTimer) this.startLoops();
+			return;
+		}
 		this.hydrated = true;
 		this.uid = authStore.user?.uid ?? 'local';
 		this.loadFromStorage();

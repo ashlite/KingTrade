@@ -33,7 +33,7 @@ Komponen utama:
 | Firebase Web SDK | `src/lib/firebase/client.ts`, `src/lib/auth.svelte.ts` | Login email/kata sandi, Google, reset kata sandi, kelola sesi & ID token |
 | Env publik | `src/env.ts` (`$app/env/public`) | `PUBLIC_FIREBASE_*` dibaca saat runtime (tanpa rebuild) |
 | Gerbang UI | `src/routes/+layout.svelte` | Menampilkan AuthScreen / layar menunggu / ditangguhkan / setup sebelum konten aplikasi |
-| Gerbang API | `src/hooks.server.ts` | Melindungi seluruh `/api/*` kecuali `/api/health` dan `/api/auth/*` |
+| Gerbang API | `src/hooks.server.ts` | Melindungi seluruh `/api/*` kecuali `/api/health`, `/api/auth/*`, dan `/api/webhooks/*` (webhook wajib memverifikasi `WHALE_WEBHOOK_SECRET` sendiri) |
 | Verifikasi token | `src/lib/server/firebase.ts` (`jose` + JWKS Google) | Memverifikasi ID token Firebase tanpa `firebase-admin` |
 | Firestore REST | `src/lib/server/firebase.ts`, `src/lib/server/state.ts` | Baca/tulis `meta/bootstrap`, `users/{uid}`, dan state pengguna `users/{uid}/appState/{trading\|agent}` via service account |
 | Logika auth & kuota | `src/lib/server/auth.ts` | Bootstrap Admin Master, approval, limit, pencatatan pemakaian AI |
@@ -153,7 +153,7 @@ Jika env belum lengkap, aplikasi **tidak menampilkan data apa pun** dan menampil
 - Semua pendaftar setelahnya dibuat dengan `role: "user"`, `status: "pending"`, dan limit default:
   - `dailyAiRuns`: **20** aksi AI per hari
   - `dailyAiCostUsd`: **$0.50** estimasi biaya OpenRouter per hari
-- Selama `pending`, pengguna hanya melihat layar **Menunggu Persetujuan Admin Master**; semua endpoint `/api/*` (kecuali `/api/health`, `/api/auth/*`) mengembalikan `403 ACCOUNT_PENDING`.
+- Selama `pending`, pengguna hanya melihat layar **Menunggu Persetujuan Admin Master**; semua endpoint `/api/*` (kecuali `/api/health`, `/api/auth/*`, dan `/api/webhooks/*` yang memakai secret) mengembalikan `403 ACCOUNT_PENDING`.
 - Setelah Admin Master menekan **Setujui Akses** di `/admin`, status menjadi `approved`. Halaman pengguna memeriksa status otomatis setiap 20 detik (atau lewat tombol **Cek Status Sekarang**) lalu langsung membuka aplikasi.
 - Jika Admin Master menekan **Tangguhkan**, status menjadi `suspended`; request API berikutnya dari pengguna tersebut ditolak `403 ACCOUNT_SUSPENDED` dan UI beralih ke layar **Akses Ditangguhkan**.
 
@@ -174,16 +174,16 @@ users/{uid}/appState/trading  → { json: "<state trading>", updatedAt, schemaVe
 users/{uid}/appState/agent    → { json: "<state AI agent>", updatedAt, schemaVersion }
 ```
 
-Dokumen `appState/trading` menyimpan saldo/posisi/order/riwayat/favorit/pair aktif/timeframe; `appState/agent` menyimpan routing model, preset, guardrails, otomasi, whale watchlist, playbook, debate, dan review mingguan. Hanya server (service account) yang mengaksesnya; endpoint `/api/state/[section]` memakai UID dari ID token sehingga pengguna tidak dapat membaca/menulis state pengguna lain. Klien menyimpan cache per-UID di `localStorage` (`king-trade-solana-v1:{uid}`, `king-trade-agent-v1:{uid}`, `king-trade-sync-meta-v1:{uid}`) dan memigrasikan data lama sekali saat pertama login.
+Dokumen `appState/trading` menyimpan saldo/posisi/order/riwayat/favorit/pair aktif/timeframe; `appState/agent` menyimpan routing model, preset, guardrails, otomasi (termasuk intensitas discovery & Whale Scrapper), whale watchlist top 100 beserta posisi, whale signals & analisa, playbook, debate, review mingguan, serta status scrape/webhook terakhir. Inbox sinyal webhook whale disimpan terpisah di `users/{uid}/agentInbox/whaleWebhook`. Hanya server (service account) yang mengaksesnya; endpoint `/api/state/[section]` memakai UID dari ID token sehingga pengguna tidak dapat membaca/menulis state pengguna lain. Klien menyimpan cache per-UID di `localStorage` (`king-trade-solana-v1:{uid}`, `king-trade-agent-v1:{uid}`, `king-trade-sync-meta-v1:{uid}`) dan memigrasikan data lama sekali saat pertama login.
 
 ### 4.4 Penegakan limit AI
 
 | Aturan | Detail |
 | --- | --- |
 | Zona waktu reset | **WIB (UTC+7)** — kuota direset setiap pukul **00:00 WIB** (`todayWib()`). |
-| Cakupan limit | Aksi AI di `/api/agent/scan-opportunities`, `/api/agent/analyze-wallet`, `/api/agent/debate-trade`, `/api/agent/weekly-review`. |
+| Cakupan limit | Aksi AI di `/api/agent/scan-opportunities`, `/api/agent/analyze-wallet`, `/api/agent/whale-analyze`, `/api/agent/debate-trade`, `/api/agent/weekly-review`. |
 | Penghitungan | Setiap aksi = **1 run** + estimasi biaya OpenRouter (`estimatedCostUsd`; debat menjumlahkan seluruh panggilan LLM). Dalam mode simulasi (tanpa `OPENROUTER_API_KEY`) biaya = $0 namun run tetap dihitung. |
-| Bukan aksi AI | `/api/agent/models`, `/api/markets`, `/api/prices`, `/api/candles`, `/api/state/*` tidak mengurangi kuota. |
+| Bukan aksi AI | `/api/agent/models`, `/api/agent/whale-scraper`, `/api/agent/whale-signals`, `/api/markets`, `/api/prices`, `/api/candles`, `/api/state/*` tidak mengurangi kuota. |
 | Pemeriksaan | Sebelum aksi AI dimulai; jika habis → `429` dengan kode `AI_RUN_LIMIT` atau `AI_COST_LIMIT` dan pesan yang tampil sebagai toast di UI. |
 | Batas nilai | `dailyAiRuns`: bilangan bulat `0–100000`; `dailyAiCostUsd`: angka `0–1000`. Nilai `0` memblokir aksi AI pengguna. |
 | Admin Master | Bebas kuota (tetap tercatat di statistik). |
@@ -212,6 +212,10 @@ Dokumen `appState/trading` menyimpan saldo/posisi/order/riwayat/favorit/pair akt
 | `GET /api/agent/models` | Approved | Katalog model OpenRouter |
 | `POST /api/agent/scan-opportunities` | Approved + kuota | Aksi AI (1 run + biaya) |
 | `POST /api/agent/analyze-wallet` | Approved + kuota | Aksi AI (1 run + biaya) |
+| `GET/POST /api/agent/whale-scraper` | Approved | Scrape 100 wallet top + update posisi + registrasi webhook Helius (tanpa kuota AI) |
+| `GET/POST /api/agent/whale-signals` | Approved | Ambil & ack antrean sinyal webhook whale milik pengguna |
+| `POST /api/agent/whale-analyze` | Approved + kuota | Aksi AI analisa sinyal trading whale (1 run + biaya) |
+| `POST /api/webhooks/whale` | Publik + `WHALE_WEBHOOK_SECRET` | Terima notifikasi trading wallet dari Helius & simpan ke inbox pengguna berdasarkan `uid` |
 | `POST /api/agent/debate-trade` | Approved + kuota | Aksi AI (1 run + total biaya banyak panggilan LLM) |
 | `POST /api/agent/weekly-review` | Approved + kuota | Aksi AI (1 run + biaya) |
 

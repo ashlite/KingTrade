@@ -14,6 +14,7 @@ services:
       NODE_ENV: production
       HOST: "${HOST:-0.0.0.0}"
       PORT: "${PORT:-3000}"
+      PUBLIC_APP_URL: "${PUBLIC_APP_URL:-}"
 
       # Firebase Web SDK (publik) — lihat .env.example & docs/AUTH_FIREBASE.md
       PUBLIC_FIREBASE_API_KEY: "${PUBLIC_FIREBASE_API_KEY:-}"
@@ -34,6 +35,7 @@ services:
       OPENROUTER_SITE_URL: "${OPENROUTER_SITE_URL:-http://localhost:5173}"
       OPENROUTER_APP_NAME: "${OPENROUTER_APP_NAME:-King Trade}"
 
-      # Sumber data on-chain Solana (opsional)
+      # Sumber data on-chain Solana & webhook Whale Scrapper (opsional)
       HELIUS_API_KEY: "${HELIUS_API_KEY:-}"
       SOLANA_RPC_URL: "${SOLANA_RPC_URL:-}"
+      WHALE_WEBHOOK_SECRET: "${WHALE_WEBHOOK_SECRET:-}"

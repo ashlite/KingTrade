@@ -3,15 +3,23 @@ import {
 	DEFAULT_AUTOMATION,
 	DEFAULT_GUARDRAILS,
 	DEFAULT_WHALES,
+	DEFAULT_WHALE_SCRAPER_STATE,
+	DISCOVERY_INTERVAL_PRESETS,
 	FALLBACK_OPENROUTER_MODELS,
 	INITIAL_PLAYBOOK,
 	ROUTING_PRESETS,
-	buildRoutingPreset
+	WHALE_SCRAPER_INTERVAL_MS,
+	WHALE_SCRAPER_WALLET_LIMIT,
+	buildRoutingPreset,
+	discoveryIntensityLabel,
+	resolveDiscoveryIntervalMinutes
 } from './defaults.ts';
 import type {
 	AgentModuleId,
+	AgentStance,
 	AutomationConfig,
 	DebateRun,
+	DiscoveryIntensity,
 	GuardrailsConfig,
 	ModuleModelConfig,
 	OpenRouterModelInfo,
@@ -20,6 +28,7 @@ import type {
 	RoutingPreset,
 	WalletAnalysisReport,
 	WeeklyReviewReport,
+	WhaleScraperState,
 	WhaleSignal,
 	WhaleWallet
 } from './types.ts';
@@ -44,6 +53,20 @@ interface PersistedAgentState {
 	playbooks: PlaybookVersion[];
 	activePlaybookVersion: number;
 	weeklyReviews: WeeklyReviewReport[];
+	lastDiscoveryAt?: number | null;
+	lastDiscoverySummary?: string | null;
+	scraperState?: WhaleScraperState;
+}
+
+function todayWibDate(now: number = Date.now()): string {
+	return new Date(now + 7 * 3_600_000).toISOString().slice(0, 10);
+}
+
+function nextWibMidnight(now: number = Date.now()): number {
+	const wibOffset = 7 * 3_600_000;
+	const dayMs = 86_400_000;
+	const startOfDayWib = Math.floor((now + wibOffset) / dayMs) * dayMs - wibOffset;
+	return startOfDayWib + dayMs;
 }
 
 class AgentStore {
@@ -71,12 +94,28 @@ class AgentStore {
 	weeklyReviews = $state<WeeklyReviewReport[]>([]);
 	walletReport = $state<WalletAnalysisReport | null>(null);
 
+	lastDiscoveryAt = $state<number | null>(null);
+	lastDiscoverySummary = $state<string | null>(null);
+	nextDiscoveryAt = $state<number | null>(null);
+	nowMs = $state(Date.now());
+	discoveryPausedUntil = $state<number | null>(null);
+	autoCycleActive = $state(false);
+
+	scraperState = $state<WhaleScraperState>({ ...DEFAULT_WHALE_SCRAPER_STATE });
+	scraperRunning = $state(false);
+	webhookPolling = $state(false);
+	analyzingSignalId = $state<string | null>(null);
+
 	scanning = $state(false);
 	debating = $state(false);
 	analyzingWallet = $state(false);
 	reviewingWeekly = $state(false);
 
 	private hydrated = false;
+	private readyForScheduling = false;
+	private schedulerTimer: ReturnType<typeof setInterval> | null = null;
+	private lastInboxPollAt = 0;
+	private lastScrapeAttemptAt = 0;
 	private cloudSync: CloudStateSync | null = null;
 	private uid = 'local';
 
@@ -86,8 +125,89 @@ class AgentStore {
 
 	dailyLlmCostUsd = $derived(
 		this.debateRuns
-			.filter((r) => r.timestamp >= Date.now() - 86_400_000)
+			.filter((r) => r.timestamp >= this.nowMs - 86_400_000)
 			.reduce((sum, r) => sum + (r.usage.estimatedCostUsd || 0), 0)
+	);
+
+	discoveryIntervalMinutes = $derived(resolveDiscoveryIntervalMinutes(this.automation));
+	discoveryIntervalMs = $derived(this.discoveryIntervalMinutes * 60_000);
+	discoveryIntensityText = $derived(discoveryIntensityLabel(this.automation));
+	openPositionsCount = $derived(store.positions.length);
+
+	autoDiscoveryStatus = $derived.by(() => {
+		const open = store.positions.length;
+		const max = this.guardrails.maxConcurrentPositions;
+		const now = this.nowMs;
+		if (!this.autoTraderEnabled) {
+			return {
+				state: 'off' as const,
+				label: 'Auto-Trader OFF',
+				detail: 'Nyalakan Auto-Trader untuk memulai pencarian peluang berkala.',
+				nextAt: null as number | null
+			};
+		}
+		if (!this.automation.dailyScanEnabled) {
+			return {
+				state: 'paused' as const,
+				label: 'Discovery Otomatis Nonaktif',
+				detail: 'Aktifkan Discovery Otomatis di tab Model & Guardrails.',
+				nextAt: null as number | null
+			};
+		}
+		if (this.discoveryPausedUntil && this.discoveryPausedUntil > now) {
+			return {
+				state: 'paused' as const,
+				label: 'Discovery Dijeda (Kuota AI)',
+				detail: 'Kuota/biaya AI harian habis. Discovery otomatis dilanjutkan setelah reset 00:00 WIB.',
+				nextAt: this.discoveryPausedUntil
+			};
+		}
+		const quotaReason = this.quotaBlockedReason();
+		if (quotaReason) {
+			return {
+				state: 'paused' as const,
+				label: 'Discovery Dijeda (Kuota AI)',
+				detail: quotaReason,
+				nextAt: this.nextDiscoveryAt
+			};
+		}
+		if (
+			this.guardrails.maxDailyCostUsd > 0 &&
+			this.dailyLlmCostUsd >= this.guardrails.maxDailyCostUsd
+		) {
+			return {
+				state: 'paused' as const,
+				label: 'Discovery Dijeda (Budget LLM)',
+				detail: `Biaya LLM hari ini ($${this.dailyLlmCostUsd.toFixed(4)}) mencapai batas $${this.guardrails.maxDailyCostUsd.toFixed(2)}.`,
+				nextAt: this.nextDiscoveryAt
+			};
+		}
+		if (open >= max) {
+			return {
+				state: 'paused' as const,
+				label: `Slot Posisi Penuh (${open}/${max})`,
+				detail: 'Discovery menunggu sampai salah satu posisi terbuka ditutup.',
+				nextAt: this.nextDiscoveryAt
+			};
+		}
+		if (this.scanning || this.autoCycleActive || this.debating) {
+			return {
+				state: 'running' as const,
+				label: 'Discovery Sedang Berjalan',
+				detail: 'Memindai peluang & mengevaluasi kandidat...',
+				nextAt: this.nextDiscoveryAt
+			};
+		}
+		return {
+			state: 'active' as const,
+			label: 'Discovery Otomatis Aktif',
+			detail: `Intensitas ${this.discoveryIntensityText} • tiap ${this.discoveryIntervalMinutes} menit • ${open}/${max} slot posisi terpakai`,
+			nextAt: this.nextDiscoveryAt
+		};
+	});
+
+	whaleScraperNextAt = $derived(
+		this.scraperState.lastRunAt ? this.scraperState.lastRunAt + WHALE_SCRAPER_INTERVAL_MS : null
 	);
 
 	init() {
@@ -114,6 +234,154 @@ class AgentStore {
 		// konfigurasi kustom milik pengguna dari perangkat lain.
 		await this.cloudSync?.whenReady();
 		await this.fetchModels();
+		this.readyForScheduling = true;
+		this.ensureSchedulers();
+		void this.fetchWhaleScraperStatus();
+		void this.pollWhaleWebhookInbox();
+	}
+
+	/** Memastikan scheduler auto-discovery, Whale Scrapper, dan polling webhook berjalan. */
+	ensureSchedulers(): void {
+		if (!this.hydrated || !this.readyForScheduling || typeof window === 'undefined') return;
+		if (this.schedulerTimer) return;
+		this.schedulerTimer = setInterval(() => this.onSchedulerTick(), 1000);
+		this.onSchedulerTick();
+	}
+
+	/** Menghentikan scheduler sementara (mis. saat pengguna keluar). */
+	stopSchedulers(): void {
+		if (this.schedulerTimer) clearInterval(this.schedulerTimer);
+		this.schedulerTimer = null;
+	}
+
+	private onSchedulerTick(): void {
+		this.nowMs = Date.now();
+		if (authStore.status !== 'approved') return;
+		this.tickAutoDiscovery();
+		this.tickWhaleScraper();
+		const shouldPollInbox =
+			this.scraperState.webhookAvailable || this.scraperState.webhookRegistered;
+		if (shouldPollInbox && this.nowMs - this.lastInboxPollAt >= 20_000) {
+			this.lastInboxPollAt = this.nowMs;
+			void this.pollWhaleWebhookInbox();
+		}
+	}
+
+	private quotaBlockedReason(): string | null {
+		if (authStore.isMaster) return null;
+		const user = authStore.user;
+		if (!user) return null;
+		const usage = user.usage;
+		const limits = user.limits;
+		if (usage.date !== todayWibDate(this.nowMs)) return null;
+		if (usage.aiRuns >= limits.dailyAiRuns) {
+			return `Kuota aksi AI harian habis (${usage.aiRuns}/${limits.dailyAiRuns}). Dilanjutkan setelah reset 00:00 WIB atau setelah Admin Master menaikkan limit.`;
+		}
+		if (usage.aiCostUsd >= limits.dailyAiCostUsd) {
+			return `Batas biaya AI harian tercapai ($${usage.aiCostUsd.toFixed(4)} / $${limits.dailyAiCostUsd.toFixed(2)}).`;
+		}
+		return null;
+	}
+
+	private getAutoDiscoveryBlockReason(): string | null {
+		if (!this.automation.dailyScanEnabled) return 'Discovery otomatis dinonaktifkan di Pengaturan Agen.';
+		if (this.discoveryPausedUntil && this.discoveryPausedUntil > Date.now()) {
+			return 'Kuota/biaya AI harian habis; discovery menunggu reset 00:00 WIB.';
+		}
+		const quotaReason = this.quotaBlockedReason();
+		if (quotaReason) return quotaReason;
+		if (
+			this.guardrails.maxDailyCostUsd > 0 &&
+			this.dailyLlmCostUsd >= this.guardrails.maxDailyCostUsd
+		) {
+			return 'Budget LLM harian tercapai.';
+		}
+		if (store.positions.length >= this.guardrails.maxConcurrentPositions) {
+			return `Slot posisi terbuka penuh (${store.positions.length}/${this.guardrails.maxConcurrentPositions}).`;
+		}
+		return null;
+	}
+
+	private tickAutoDiscovery(): void {
+		if (!this.autoTraderEnabled || !this.automation.dailyScanEnabled) {
+			this.nextDiscoveryAt = null;
+			return;
+		}
+		if (this.discoveryPausedUntil && this.nowMs >= this.discoveryPausedUntil) {
+			this.discoveryPausedUntil = null;
+		}
+		if (this.nextDiscoveryAt === null) {
+			this.nextDiscoveryAt = this.lastDiscoveryAt
+				? this.lastDiscoveryAt + this.discoveryIntervalMs
+				: this.nowMs;
+		}
+		if (this.discoveryPausedUntil && this.nowMs < this.discoveryPausedUntil) return;
+		if (this.autoCycleActive || this.scanning || this.debating) return;
+		if (this.getAutoDiscoveryBlockReason()) return;
+		if (this.nowMs >= this.nextDiscoveryAt) {
+			void this.runAutoDiscoveryCycle();
+		}
+	}
+
+	private async runAutoDiscoveryCycle(): Promise<void> {
+		if (this.autoCycleActive) return;
+		this.autoCycleActive = true;
+		try {
+			await this.runOpportunityScan({ auto: true });
+		} finally {
+			this.autoCycleActive = false;
+			const now = Date.now();
+			if (!this.autoTraderEnabled || !this.automation.dailyScanEnabled) {
+				this.nextDiscoveryAt = null;
+			} else if (this.discoveryPausedUntil && this.discoveryPausedUntil > now) {
+				this.nextDiscoveryAt = this.discoveryPausedUntil;
+			} else {
+				this.nextDiscoveryAt = now + this.discoveryIntervalMs;
+			}
+			this.save();
+		}
+	}
+
+	private pauseDiscoveryForQuota(code?: string): void {
+		if (code !== 'AI_RUN_LIMIT' && code !== 'AI_COST_LIMIT') return;
+		const resumeAt = nextWibMidnight();
+		this.discoveryPausedUntil = resumeAt;
+		this.nextDiscoveryAt = resumeAt;
+	}
+
+	private tickWhaleScraper(): void {
+		if (!this.automation.whaleScraperEnabled || this.scraperRunning) return;
+		const last = this.scraperState.lastRunAt;
+		if (last !== null && this.nowMs - last < WHALE_SCRAPER_INTERVAL_MS) return;
+		if (this.lastScrapeAttemptAt > 0 && this.nowMs - this.lastScrapeAttemptAt < 5 * 60_000) return;
+		void this.runWhaleScraper();
+	}
+
+	rescheduleDiscovery(): void {
+		if (!this.autoTraderEnabled) return;
+		const interval = this.discoveryIntervalMs;
+		const now = Date.now();
+		this.discoveryPausedUntil = null;
+		this.nextDiscoveryAt = this.lastDiscoveryAt ? this.lastDiscoveryAt + interval : now;
+		this.tickAutoDiscovery();
+	}
+
+	applyDiscoverySettings(): void {
+		this.automation.scanIntervalMinutes = resolveDiscoveryIntervalMinutes(this.automation);
+		if (this.automation.discoveryIntensity !== 'custom') {
+			this.automation.scanIntervalMinutes =
+				DISCOVERY_INTERVAL_PRESETS[this.automation.discoveryIntensity];
+		}
+		this.save();
+		this.rescheduleDiscovery();
+	}
+
+	setDiscoveryIntensity(intensity: DiscoveryIntensity): void {
+		this.automation.discoveryIntensity = intensity;
+		if (intensity !== 'custom') {
+			this.automation.scanIntervalMinutes = DISCOVERY_INTERVAL_PRESETS[intensity];
+		}
+		this.applyDiscoverySettings();
 	}
 
 	/** Paksa sinkronisasi state agen dengan cloud (dipakai tombol sinkron manual). */
@@ -136,7 +404,10 @@ class AgentStore {
 			debateRuns: this.debateRuns.slice(0, 40),
 			playbooks: this.playbooks.slice(0, 20),
 			activePlaybookVersion: this.activePlaybookVersion,
-			weeklyReviews: this.weeklyReviews.slice(0, 12)
+			weeklyReviews: this.weeklyReviews.slice(0, 12),
+			lastDiscoveryAt: this.lastDiscoveryAt,
+			lastDiscoverySummary: this.lastDiscoverySummary,
+			scraperState: this.scraperState
 		};
 	}
 
@@ -149,12 +420,36 @@ class AgentStore {
 			this.moduleConfigs = { ...structuredClone(ROUTING_PRESETS.seimbang), ...p.moduleConfigs };
 		}
 		if (p.automation && typeof p.automation === 'object') {
-			this.automation = { ...DEFAULT_AUTOMATION, ...p.automation };
+			const stored = p.automation as Partial<AutomationConfig>;
+			if (stored.discoveryIntensity === undefined) {
+				// Migrasi state lama: pakai interval tersimpan sebagai mode kustom bila berbeda dari default.
+				const storedInterval = Math.round(Number(stored.scanIntervalMinutes));
+				const useCustom =
+					Number.isFinite(storedInterval) &&
+					storedInterval > 0 &&
+					storedInterval !== DEFAULT_AUTOMATION.scanIntervalMinutes;
+				this.automation = {
+					...DEFAULT_AUTOMATION,
+					...stored,
+					discoveryIntensity: useCustom ? 'custom' : DEFAULT_AUTOMATION.discoveryIntensity,
+					scanIntervalMinutes: useCustom
+						? Math.max(5, Math.min(1440, storedInterval))
+						: DEFAULT_AUTOMATION.scanIntervalMinutes
+				};
+			} else {
+				this.automation = { ...DEFAULT_AUTOMATION, ...stored };
+			}
+			this.automation.scanIntervalMinutes = resolveDiscoveryIntervalMinutes(this.automation);
 		}
 		if (p.guardrails && typeof p.guardrails === 'object') {
 			this.guardrails = { ...DEFAULT_GUARDRAILS, ...p.guardrails };
 		}
-		if (Array.isArray(p.whales)) this.whales = p.whales;
+		if (Array.isArray(p.whales)) {
+			this.whales = p.whales.map((wallet) => ({
+				...wallet,
+				source: wallet.source ?? 'manual'
+			}));
+		}
 		if (Array.isArray(p.whaleSignals)) this.whaleSignals = p.whaleSignals;
 		if (Array.isArray(p.opportunities)) this.opportunities = p.opportunities;
 		if (Array.isArray(p.debateRuns)) this.debateRuns = p.debateRuns;
@@ -163,6 +458,18 @@ class AgentStore {
 			this.activePlaybookVersion = p.activePlaybookVersion;
 		}
 		if (Array.isArray(p.weeklyReviews)) this.weeklyReviews = p.weeklyReviews;
+		if (typeof p.lastDiscoveryAt === 'number' || p.lastDiscoveryAt === null) {
+			this.lastDiscoveryAt = p.lastDiscoveryAt;
+		}
+		if (typeof p.lastDiscoverySummary === 'string' || p.lastDiscoverySummary === null) {
+			this.lastDiscoverySummary = p.lastDiscoverySummary;
+		}
+		if (p.scraperState && typeof p.scraperState === 'object') {
+			this.scraperState = { ...DEFAULT_WHALE_SCRAPER_STATE, ...p.scraperState };
+		}
+		if (this.whales.length > WHALE_SCRAPER_WALLET_LIMIT) {
+			this.whales = this.whales.slice(0, WHALE_SCRAPER_WALLET_LIMIT);
+		}
 	}
 
 	private applyRemoteState(data: Record<string, unknown>): void {
@@ -236,14 +543,28 @@ class AgentStore {
 
 	toggleAutoTrader() {
 		this.autoTraderEnabled = !this.autoTraderEnabled;
-		this.save();
-		store.addToast(
-			this.autoTraderEnabled ? 'success' : 'info',
-			this.autoTraderEnabled ? 'Agentic Auto-Trader AKTIF' : 'Agentic Auto-Trader NONAKTIF',
-			this.autoTraderEnabled
-				? 'Mode aman Paper Trading — guardrails tetap aktif.'
-				: 'Eksekusi otomatis dihentikan.'
-		);
+		if (this.autoTraderEnabled) {
+			// Saat dinyalakan, langsung jadwalkan discovery pertama agar aktivitas terlihat.
+			this.discoveryPausedUntil = null;
+			this.nextDiscoveryAt = Date.now();
+			const blockReason = this.getAutoDiscoveryBlockReason();
+			this.save();
+			store.addToast(
+				'success',
+				'Agentic Auto-Trader AKTIF',
+				blockReason
+					? `Discovery otomatis menunggu: ${blockReason}`
+					: `Discovery otomatis dimulai sekarang (intensitas ${this.discoveryIntensityText}, tiap ${this.discoveryIntervalMinutes} menit). Mode aman Paper Trading — guardrails tetap aktif.`
+			);
+			if (!blockReason) {
+				this.ensureSchedulers();
+				this.tickAutoDiscovery();
+			}
+		} else {
+			this.nextDiscoveryAt = null;
+			this.save();
+			store.addToast('info', 'Agentic Auto-Trader NONAKTIF', 'Eksekusi & discovery otomatis dihentikan.');
+		}
 	}
 
 	applyPreset(preset: Exclude<RoutingPreset, 'kustom'>) {
@@ -273,6 +594,14 @@ class AgentStore {
 			store.addToast('error', 'Wallet sudah ada di daftar pantau');
 			return false;
 		}
+		if (this.whales.length >= WHALE_SCRAPER_WALLET_LIMIT) {
+			store.addToast(
+				'error',
+				`Daftar Whale Scrapper sudah berisi ${WHALE_SCRAPER_WALLET_LIMIT} wallet top`,
+				'Hapus salah satu wallet sebelum menambahkan wallet manual baru.'
+			);
+			return false;
+		}
 		this.whales = [
 			{
 				address: clean,
@@ -280,12 +609,14 @@ class AgentStore {
 				winRatePct: Number((58 + Math.random() * 14).toFixed(1)),
 				avgTradeUsd: Math.round(8000 + Math.random() * 35000),
 				active: true,
-				addedAt: Date.now()
+				addedAt: Date.now(),
+				source: 'manual',
+				lastScrapedAt: Date.now()
 			},
 			...this.whales
 		];
 		this.save();
-		store.addToast('success', 'Whale ditambahkan ke pantauan');
+		store.addToast('success', 'Wallet manual ditambahkan ke Whale Scrapper');
 		return true;
 	}
 
@@ -299,7 +630,8 @@ class AgentStore {
 		this.save();
 	}
 
-	async runOpportunityScan() {
+	async runOpportunityScan(options: { auto?: boolean } = {}): Promise<string | null> {
+		if (this.scanning) return null;
 		this.scanning = true;
 		try {
 			const res = await apiFetch('/api/agent/scan-opportunities', {
@@ -325,6 +657,7 @@ class AgentStore {
 			});
 			if (!res.ok) {
 				const err = await readApiError(res, 'Scan gagal. Coba lagi nanti.');
+				this.pauseDiscoveryForQuota(err.code);
 				store.addToast(
 					'error',
 					err.code === 'AI_RUN_LIMIT' || err.code === 'AI_COST_LIMIT'
@@ -332,35 +665,107 @@ class AgentStore {
 						: 'Gagal memindai peluang pasar',
 					err.error
 				);
-				return;
+				return null;
 			}
 			const data = (await res.json()) as {
 				candidates: OpportunityCandidate[];
 				source: 'live' | 'simulated';
 			};
 			this.opportunities = data.candidates;
+
+			let debated = 0;
+			let executed = 0;
+			let stoppedBySlot = false;
+			const now = Date.now();
+
+			if (this.autoTraderEnabled && this.automation.autoDebateScanner) {
+				const candidates = [...data.candidates].sort((a, b) => b.score - a.score);
+				const qualifies = candidates.filter(
+					(candidate) => candidate.score >= this.automation.minOpportunityScore
+				);
+				const isAutoPaper = this.automation.executionMode === 'auto-paper';
+				const maxDebates = isAutoPaper
+					? Math.max(1, this.guardrails.maxConcurrentPositions - store.positions.length)
+					: 1;
+				const cooldownMs = Math.max(60, this.guardrails.cooldownSeconds) * 1000;
+
+				for (const candidate of qualifies) {
+					if (debated >= maxDebates) break;
+					if (this.discoveryPausedUntil && this.discoveryPausedUntil > Date.now()) break;
+					if (store.positions.length >= this.guardrails.maxConcurrentPositions) {
+						stoppedBySlot = true;
+						break;
+					}
+					if (this.getAutoDiscoveryBlockReason()) break;
+					if ((store.holdings[candidate.symbol]?.amount ?? 0) > 0) continue;
+					if (
+						this.debateRuns.some(
+							(run) =>
+								run.symbol === candidate.symbol &&
+								run.executionStatus === 'pending' &&
+								now - run.timestamp < 86_400_000
+						)
+					) {
+						continue;
+					}
+					if (
+						this.debateRuns.some(
+							(run) =>
+								run.symbol === candidate.symbol &&
+								run.trigger.source === 'daily-scan' &&
+								now - run.timestamp < cooldownMs
+						)
+					) {
+						continue;
+					}
+
+					const run = await this.runDebate(candidate.symbol, {
+						source: 'daily-scan',
+						detail: `${options.auto ? 'Auto Discovery' : 'Daily Scanner'} skor ${candidate.score}/100 — ${candidate.catalyst}`
+					});
+					if (!run) break;
+					debated += 1;
+					if (run.executionStatus === 'executed') executed += 1;
+					this.opportunities = this.opportunities.map((opp) =>
+						opp.symbol === candidate.symbol
+							? {
+									...opp,
+									status:
+										run.executionStatus === 'executed'
+											? 'executed'
+											: run.executionStatus === 'dismissed'
+												? 'dismissed'
+												: 'debated'
+								}
+							: opp
+					);
+					if (!isAutoPaper) break;
+				}
+			}
+
+			const summaryParts = [`${data.candidates.length} kandidat`];
+			if (debated > 0) summaryParts.push(`${debated} debat`);
+			if (executed > 0) summaryParts.push(`${executed} eksekusi`);
+			if (stoppedBySlot) summaryParts.push('slot posisi penuh');
+			const summary = summaryParts.join(' · ');
+			const finishedAt = Date.now();
+			this.lastDiscoveryAt = finishedAt;
+			this.lastDiscoverySummary = summary;
+			if (this.autoTraderEnabled && this.automation.dailyScanEnabled && !this.autoCycleActive) {
+				if (!(this.discoveryPausedUntil && this.discoveryPausedUntil > finishedAt)) {
+					this.nextDiscoveryAt = finishedAt + this.discoveryIntervalMs;
+				}
+			}
 			this.save();
 			store.addToast(
 				'success',
-				`Scan selesai (${data.candidates.length} peluang)`,
-				data.source === 'live' ? 'Dinilai via OpenRouter' : 'Mode simulasi lokal'
+				`${options.auto ? 'Discovery otomatis selesai' : 'Scan selesai'} (${data.candidates.length} peluang)`,
+				`${summary} • ${data.source === 'live' ? 'Dinilai via OpenRouter' : 'Mode simulasi lokal'}`
 			);
-
-			// Optional auto-debate top candidate
-			const top = data.candidates[0];
-			if (
-				top &&
-				this.autoTraderEnabled &&
-				this.automation.autoDebateScanner &&
-				top.score >= this.automation.minOpportunityScore
-			) {
-				await this.runDebate(top.symbol, {
-					source: 'daily-scan',
-					detail: `Daily Scanner skor ${top.score}/100 — ${top.catalyst}`
-				});
-			}
+			return summary;
 		} catch {
 			store.addToast('error', 'Gagal memindai peluang pasar');
+			return null;
 		} finally {
 			this.scanning = false;
 		}
@@ -386,30 +791,140 @@ class AgentStore {
 			walletLabel: whale.label,
 			walletWinRatePct: whale.winRatePct,
 			symbol: token.symbol,
-			side: 'buy',
+			side: Math.random() > 0.78 ? 'sell' : 'buy',
 			usdValue,
 			entryPrice,
 			timestamp: Date.now(),
-			status: 'new'
+			status: 'new',
+			source: 'simulated'
 		};
 
-		this.whaleSignals = [sig, ...this.whaleSignals].slice(0, 30);
-		this.save();
-		store.addToast(
-			'info',
-			`Sinyal Whale: Beli ${token.symbol}`,
-			`${whale.label} · ${formatUsdc(usdValue)} @ ${formatPrice(entryPrice)}`
-		);
+		await this.ingestWhaleSignal(sig, { announce: true });
+	}
 
-		if (this.autoTraderEnabled && this.automation.autoTradeWhaleSignals) {
-			await this.runDebateForWhale(sig);
+	private async ingestWhaleSignal(
+		sig: WhaleSignal,
+		options: { announce?: boolean; autoAnalyze?: boolean } = {}
+	): Promise<void> {
+		if (this.whaleSignals.some((existing) => existing.id === sig.id)) return;
+		this.whaleSignals = [sig, ...this.whaleSignals].slice(0, 30);
+		if (options.announce) {
+			store.addToast(
+				'info',
+				`Sinyal Whale: ${sig.side === 'buy' ? 'Beli' : 'Jual'} ${sig.symbol}`,
+				`${sig.walletLabel} · ${formatUsdc(sig.usdValue)} @ ${formatPrice(sig.entryPrice)}${sig.source === 'webhook' ? ' • Webhook' : ''}`
+			);
+		}
+		this.save();
+
+		if (options.autoAnalyze !== false) {
+			await this.analyzeWhaleSignal(sig.id);
+		}
+
+		if (
+			this.autoTraderEnabled &&
+			this.automation.autoTradeWhaleSignals &&
+			!(this.discoveryPausedUntil && this.discoveryPausedUntil > Date.now())
+		) {
+			const latest = this.whaleSignals.find((item) => item.id === sig.id) ?? sig;
+			await this.runDebateForWhale(latest);
+		}
+	}
+
+	async analyzeWhaleSignal(
+		signalId: string,
+		options: { silent?: boolean } = {}
+	): Promise<boolean> {
+		const sig = this.whaleSignals.find((item) => item.id === signalId);
+		if (!sig || this.analyzingSignalId === signalId) return false;
+		this.analyzingSignalId = signalId;
+		try {
+			const token = store.tokenBySymbol.get(sig.symbol);
+			const res = await apiFetch('/api/agent/whale-analyze', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					signal: {
+						id: sig.id,
+						walletAddress: sig.walletAddress,
+						walletLabel: sig.walletLabel,
+						walletWinRatePct: sig.walletWinRatePct,
+						symbol: sig.symbol,
+						side: sig.side,
+						usdValue: sig.usdValue,
+						entryPrice: sig.entryPrice,
+						timestamp: sig.timestamp,
+						source: sig.source ?? 'simulated'
+					},
+					moduleConfig: this.moduleConfigs.smart_money,
+					playbookRules: this.activePlaybook.rules,
+					marketContext: token
+						? {
+								price: token.price,
+								change24h: token.change24h,
+								volume24h: token.volume24h,
+								liquidity: token.liquidity,
+								category: token.category
+							}
+						: undefined
+				})
+			});
+			if (!res.ok) {
+				const err = await readApiError(res, 'Analisa sinyal whale gagal.');
+				this.pauseDiscoveryForQuota(err.code);
+				if (!options.silent) {
+					store.addToast(
+						'error',
+						err.code === 'AI_RUN_LIMIT' || err.code === 'AI_COST_LIMIT'
+							? 'Kuota AI harian habis'
+							: 'Gagal menganalisa sinyal whale',
+						err.error
+					);
+				}
+				return false;
+			}
+			const data = (await res.json()) as {
+				analysis: string;
+				stance: AgentStance;
+				keyPoints: string[];
+				modelUsed: string;
+				analyzedAt: number;
+				source: 'live' | 'simulated';
+			};
+			this.whaleSignals = this.whaleSignals.map((item) =>
+				item.id === signalId
+					? {
+							...item,
+							analysis: data.analysis,
+							analysisStance: data.stance,
+							analysisKeyPoints: Array.isArray(data.keyPoints) ? data.keyPoints : [],
+							analysisModel: data.modelUsed,
+							analyzedAt: data.analyzedAt
+						}
+					: item
+			);
+			this.save();
+			if (!options.silent) {
+				store.addToast(
+					'success',
+					`Analisa Whale Scrapper: ${sig.symbol}`,
+					`${data.stance} • ${data.analysis.slice(0, 96)}${data.analysis.length > 96 ? '…' : ''}`
+				);
+			}
+			return true;
+		} catch {
+			if (!options.silent) store.addToast('error', 'Tidak dapat menghubungi endpoint analisa sinyal whale');
+			return false;
+		} finally {
+			if (this.analyzingSignalId === signalId) this.analyzingSignalId = null;
 		}
 	}
 
 	async runDebateForWhale(sig: WhaleSignal) {
+		const sideLabel = sig.side === 'buy' ? 'beli' : 'jual';
 		const run = await this.runDebate(sig.symbol, {
 			source: 'whale-signal',
-			detail: `${sig.walletLabel} (WR ${sig.walletWinRatePct}%) beli ${formatUsdc(sig.usdValue)}`,
+			detail: `${sig.walletLabel} (WR ${sig.walletWinRatePct}%) ${sideLabel} ${formatUsdc(sig.usdValue)}`,
 			whaleEntryPrice: sig.entryPrice,
 			whaleBuyUsd: sig.usdValue
 		});
@@ -428,6 +943,183 @@ class AgentStore {
 				: s
 		);
 		this.save();
+	}
+
+	async fetchWhaleScraperStatus(): Promise<void> {
+		try {
+			const res = await apiFetch('/api/agent/whale-scraper');
+			if (!res.ok) return;
+			const data = (await res.json()) as {
+				webhook?: { available?: boolean };
+			};
+			const available = Boolean(data.webhook?.available);
+			if (this.scraperState.webhookAvailable !== available) {
+				this.scraperState.webhookAvailable = available;
+				if (!available) {
+					this.scraperState.webhookRegistered = false;
+					this.scraperState.webhookId = null;
+				}
+				this.save();
+			}
+		} catch {
+			// Status webhook opsional
+		}
+	}
+
+	async runWhaleScraper(options: { manual?: boolean } = {}): Promise<boolean> {
+		if (this.scraperRunning) return false;
+		this.scraperRunning = true;
+		this.lastScrapeAttemptAt = Date.now();
+		this.scraperState = {
+			...this.scraperState,
+			lastRunStatus: 'running',
+			lastRunError: null
+		};
+		if (options.manual) {
+			store.addToast(
+				'info',
+				'Whale Scrapper berjalan',
+				`Mencari & memperbarui posisi ${WHALE_SCRAPER_WALLET_LIMIT} wallet top...`
+			);
+		}
+		try {
+			const res = await apiFetch('/api/agent/whale-scraper', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					existingWhales: this.whales.map((wallet) => ({
+						address: wallet.address,
+						label: wallet.label,
+						winRatePct: wallet.winRatePct,
+						avgTradeUsd: wallet.avgTradeUsd,
+						active: wallet.active,
+						addedAt: wallet.addedAt,
+						source: wallet.source ?? 'manual'
+					})),
+					webhookId: this.scraperState.webhookId
+				})
+			});
+			if (!res.ok) {
+				const err = await readApiError(res, 'Whale Scrapper gagal dijalankan.');
+				this.scraperState = {
+					...this.scraperState,
+					lastRunStatus: 'error',
+					lastRunError: err.error
+				};
+				this.save();
+				store.addToast('error', 'Whale Scrapper gagal dijalankan', err.error);
+				return false;
+			}
+			const data = (await res.json()) as {
+				whales: WhaleWallet[];
+				source: 'live' | 'simulated';
+				updatedAt: number;
+				positionsUpdated: number;
+				webhook?: {
+					available: boolean;
+					registered: boolean;
+					webhookId: string | null;
+					url: string | null;
+					error: string | null;
+				};
+			};
+			if (!Array.isArray(data.whales) || data.whales.length === 0) {
+				throw new Error('Daftar wallet hasil scrapper kosong.');
+			}
+			this.whales = data.whales;
+			const finishedAt = data.updatedAt || Date.now();
+			this.scraperState = {
+				...this.scraperState,
+				lastRunAt: finishedAt,
+				lastRunStatus: 'success',
+				lastRunSource: data.source,
+				lastRunError: null,
+				positionsUpdated: data.positionsUpdated,
+				webhookAvailable: Boolean(data.webhook?.available),
+				webhookRegistered: Boolean(data.webhook?.registered),
+				webhookId: data.webhook?.webhookId ?? this.scraperState.webhookId,
+				webhookRegisteredAt: data.webhook?.registered
+					? this.scraperState.webhookRegisteredAt ?? Date.now()
+					: this.scraperState.webhookRegisteredAt,
+				webhookError: data.webhook?.error ?? null
+			};
+			this.save();
+			store.addToast(
+				'success',
+				`Whale Scrapper: ${data.positionsUpdated} posisi wallet diupdate`,
+				`${data.source === 'live' ? 'Data live' : 'Mode simulasi'} • ${this.whales.length} wallet top${data.webhook?.registered ? ' • Webhook Helius aktif' : ''}${data.webhook?.error ? ` • Webhook: ${data.webhook.error}` : ''}`
+			);
+			return true;
+		} catch (error) {
+			const message = error instanceof Error ? error.message : 'Whale Scrapper gagal dijalankan.';
+			this.scraperState = {
+				...this.scraperState,
+				lastRunStatus: 'error',
+				lastRunError: message
+			};
+			this.save();
+			store.addToast('error', 'Whale Scrapper gagal dijalankan', message);
+			return false;
+		} finally {
+			this.scraperRunning = false;
+		}
+	}
+
+	async pollWhaleWebhookInbox(): Promise<void> {
+		if (this.webhookPolling || authStore.status !== 'approved') return;
+		this.webhookPolling = true;
+		try {
+			const res = await apiFetch('/api/agent/whale-signals');
+			if (!res.ok) return;
+			const data = (await res.json()) as {
+				signals?: WhaleSignal[];
+				webhook?: { available?: boolean };
+			};
+			if (typeof data.webhook?.available === 'boolean') {
+				this.scraperState.webhookAvailable = data.webhook.available;
+			}
+			const inbox = Array.isArray(data.signals) ? data.signals : [];
+			const incoming = inbox
+				.filter(
+					(sig) =>
+						sig &&
+						typeof sig.id === 'string' &&
+						!this.whaleSignals.some((existing) => existing.id === sig.id)
+				)
+				.slice(0, 10);
+			if (incoming.length === 0) return;
+			this.scraperState.webhookLastEventAt = Math.max(
+				...incoming.map((sig) => Number(sig.timestamp) || Date.now())
+			);
+			this.save();
+			const processedIds: string[] = [];
+			for (const sig of incoming) {
+				if (this.discoveryPausedUntil && this.discoveryPausedUntil > Date.now()) break;
+				await this.ingestWhaleSignal(
+					{ ...sig, source: sig.source ?? 'webhook' },
+					{ announce: true }
+				);
+				processedIds.push(sig.id);
+			}
+			await this.ackWhaleSignals(processedIds);
+		} catch {
+			// Polling inbox bersifat best-effort
+		} finally {
+			this.webhookPolling = false;
+		}
+	}
+
+	private async ackWhaleSignals(ids: string[]): Promise<void> {
+		if (ids.length === 0) return;
+		try {
+			await apiFetch('/api/agent/whale-signals', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ ackIds: ids })
+			});
+		} catch {
+			// Best-effort ack; dedup lokal tetap mencegah sinyal ganda.
+		}
 	}
 
 	async analyzeWallet(address: string) {
@@ -488,6 +1180,7 @@ class AgentStore {
 			});
 			if (!res.ok) {
 				const err = await readApiError(res, 'Debat gagal dijalankan. Coba lagi nanti.');
+				this.pauseDiscoveryForQuota(err.code);
 				store.addToast(
 					'error',
 					err.code === 'AI_RUN_LIMIT' || err.code === 'AI_COST_LIMIT'

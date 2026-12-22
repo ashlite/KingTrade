@@ -58,7 +58,8 @@ d:\WEB\King Trade\
 │   │       ├── markets/+server.ts  # Katalog koin Solana (Jupiter Token API v2, cache 60s)
 │   │       ├── prices/+server.ts   # Legacy: proxy harga CoinGecko 9 token fallback (cache 20s)
 │   │       ├── candles/+server.ts  # Proxy kline Binance legacy / candle simulasi token lain
-│   │       └── agent/              # Endpoint model, scan, wallet, debate, weekly review
+│   │       ├── agent/              # Endpoint model, scan, wallet, whale-scraper, whale-signals, whale-analyze, debate, weekly review
+│   │       └── webhooks/whale/     # Endpoint publik webhook Helius (verifikasi secret) untuk notifikasi trading wallet
 │   └── lib/
 │       ├── types.ts                # Definisi tipe TypeScript domain trading
 │       ├── tokens.ts               # 9 token legacy (fallback + metadata Binance/CoinGecko)
@@ -228,7 +229,7 @@ docker compose ps
 docker compose logs -f king-trade
 ```
 
-Aplikasi akan tersedia di `http://<SERVER_IP>:3000` (atau dibalik reverse proxy seperti Caddy/Nginx untuk HTTPS). `docker-compose.yml` meneruskan isi `.env` sebagai environment runtime (`env_file`, opsional) dan mendeklarasikan seluruh variabel `.env.example` di bagian `environment` dengan interpolasi `${VAR:-default}` (`HOST`, `PORT`, `PUBLIC_FIREBASE_*`, kredensial service account Firebase, `OPENROUTER_*`, `HELIUS_API_KEY`, `SOLANA_RPC_URL`). Dengan begitu `PUBLIC_FIREBASE_*` dan rahasia server tidak perlu di-bake ke dalam image; perubahan `.env` cukup diikuti restart container.
+Aplikasi akan tersedia di `http://<SERVER_IP>:3000` (atau dibalik reverse proxy seperti Caddy/Nginx untuk HTTPS). `docker-compose.yml` meneruskan isi `.env` sebagai environment runtime (`env_file`, opsional) dan mendeklarasikan seluruh variabel `.env.example` di bagian `environment` dengan interpolasi `${VAR:-default}` (`HOST`, `PORT`, `PUBLIC_APP_URL`, `PUBLIC_FIREBASE_*`, kredensial service account Firebase, `OPENROUTER_*`, `HELIUS_API_KEY`, `SOLANA_RPC_URL`, `WHALE_WEBHOOK_SECRET`). Dengan begitu `PUBLIC_FIREBASE_*` dan rahasia server tidak perlu di-bake ke dalam image; perubahan `.env` cukup diikuti restart container.
 
 ---
 
@@ -241,7 +242,7 @@ Aplikasi akan tersedia di `http://<SERVER_IP>:3000` (atau dibalik reverse proxy 
 - **Endpoint `/api/state/[section]`:** `GET` mengembalikan `{ section, exists, data, updatedAt }`; `PUT` menerima `{ data: object }`, menyimpan JSON (maks. 800 KB) dan mengembalikan `{ ok, section, updatedAt }`. UID diambil dari `locals.auth` (Bearer ID token) sehingga setiap pengguna hanya bisa mengakses state miliknya; section divalidasi hanya `trading` atau `agent`.
 - **State yang disinkronkan:**
   - `trading`: saldo USDC, holdings, open orders, riwayat trade, favorit, pair aktif, timeframe.
-  - `agent`: routing model/preset/kustom, automation, guardrails, whale watchlist, whale signals, opportunities, debate runs, playbook & versi aktif, weekly reviews.
+  - `agent`: routing model/preset/kustom, automation (termasuk intensitas discovery & Whale Scrapper), guardrails, whale watchlist top 100 beserta posisi, whale signals (+ analisa), opportunities, debate runs, playbook & versi aktif, weekly reviews, status scrape/webhook terakhir, dan jadwal discovery terakhir.
 - **`localStorage` (cache offline per-uid):** `king-trade-solana-v1:{uid}`, `king-trade-agent-v1:{uid}`, `king-trade-sync-meta-v1:{uid}`. Data lama (`king-trade-solana-v1` / `king-trade-agent-v1` tanpa uid) dimigrasikan sekali saat login pertama lalu dihapus dari kunci global, dan otomatis di-seed ke Firestore bila cloud masih kosong.
 - **Resolusi konflik:** last-write-wins terkontrol — perubahan lokal menandai `dirty=true` dan di-push setelah debounce; saat load, state lokal `dirty`/lebih baru menang dan di-push, selain itu state cloud diterapkan. Perubahan lain ditarik saat fokus/online/polling 60 detik.
 
@@ -292,7 +293,7 @@ Aplikasi tertutup untuk umum: hanya pengguna Firebase yang **login** dan berstat
    - Pengguna berikutnya dibuat `status: "pending"` dengan limit default `20` aksi AI & `$0.50` per hari.
    - Sinkronisasi `email`/`displayName`/`photoURL`/`lastLoginAt` dari token; Admin Master selalu dipulihkan sebagai admin approved.
 3. **Gerbang UI:** `+layout.svelte` memanggil `authStore.init()` dan merender `AuthScreen`, `AccessStatusScreen` (pending/suspended), `FirebaseSetupScreen` (unconfigured/error), atau konten aplikasi hanya saat `status === 'approved'`. Selama `pending`, `AuthStore` melakukan polling `GET /api/auth/me` setiap 20 detik.
-4. **Gerbang API:** `src/hooks.server.ts` mencegat semua `/api/*` kecuali `isPublicApiPath()` (`/api/health`, `/api/auth/*`). `authenticateApprovedRequest()` memverifikasi token + membaca profil, mengembalikan `401` / `403 ACCOUNT_PENDING` / `403 ACCOUNT_SUSPENDED` / `503`, lalu menempelkan `AuthContext` ke `event.locals.auth`.
+4. **Gerbang API:** `src/hooks.server.ts` mencegat semua `/api/*` kecuali `isPublicApiPath()` (`/api/health`, `/api/auth/*`, dan `/api/webhooks/*` yang memverifikasi secret sendiri di route). `authenticateApprovedRequest()` memverifikasi token + membaca profil, mengembalikan `401` / `403 ACCOUNT_PENDING` / `403 ACCOUNT_SUSPENDED` / `503`, lalu menempelkan `AuthContext` ke `event.locals.auth`.
 5. **Request klien:** `apiFetch()` (`src/lib/api.ts`) menyisipkan header `Authorization: Bearer <ID token>` untuk semua panggilan `/api/*` dari `TradingStore`, `TradingChart`, `AgentStore`, dan panel admin; respons `401/403` memicu event `king-trade:auth-check` untuk menyegarkan status akun, sedangkan `POST /api/agent/*` memicu `king-trade:usage-updated`.
 
 ### 11.2 Akses Firestore & Data
@@ -306,7 +307,7 @@ Aplikasi tertutup untuk umum: hanya pengguna Firebase yang **login** dan berstat
 
 - **Tipe & helper bersama:** `src/lib/auth/types.ts` (`UserLimits`, `UserUsage`, `DEFAULT_USER_LIMITS`, `LIMIT_BOUNDS`, `todayWib()` berbasis WIB UTC+7, `normalizeUsage()`).
 - **Pemeriksaan:** `checkAiQuota(context)` — Admin Master selalu lolos; pengguna lain ditolak `429 AI_RUN_LIMIT` bila `usage.aiRuns >= limits.dailyAiRuns` atau `429 AI_COST_LIMIT` bila `usage.aiCostUsd >= limits.dailyAiCostUsd`.
-- **Pencatatan:** `recordAiUsage(uid, costUsd)` di akhir endpoint `scan-opportunities`, `analyze-wallet`, `debate-trade`, dan `weekly-review` (1 run per aksi + akumulasi estimasi biaya OpenRouter; biaya 0 saat simulasi). `/api/agent/models` tidak dihitung.
+- **Pencatatan:** `recordAiUsage(uid, costUsd)` di akhir endpoint `scan-opportunities`, `analyze-wallet`, `whale-analyze`, `debate-trade`, dan `weekly-review` (1 run per aksi + akumulasi estimasi biaya OpenRouter; biaya 0 saat simulasi). `/api/agent/models` dan `/api/agent/whale-scraper` (tanpa LLM) tidak dihitung. Webhook publik `/api/webhooks/whale` diverifikasi dengan `WHALE_WEBHOOK_SECRET` dan menyimpan sinyal ke `users/{uid}/agentInbox/whaleWebhook`.
 - **Reset harian:** `normalizeUsage()` menganggap pemakaian bertanggal selain hari ini (WIB) sebagai nol; penulisan berikutnya menyimpan tanggal baru.
 
 ### 11.4 Endpoint Auth & Admin

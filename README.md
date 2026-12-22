@@ -1,6 +1,6 @@
 # King Trade — Terminal Trading Solana
 
-**Versi:** `1.4.0` (Semantic Versioning) — riwayat lengkap ada di [CHANGELOG.md](CHANGELOG.md) dan di modal **Versi & Changelog** dalam aplikasi.
+**Versi:** `1.5.0` (Semantic Versioning) — riwayat lengkap ada di [CHANGELOG.md](CHANGELOG.md) dan di modal **Versi & Changelog** dalam aplikasi.
 
 Aplikasi web terminal trading ekosistem **Solana** dalam **Mode Paper Trading**, dibangun dengan **Bun**, **SvelteKit 3 (Svelte 5 Runes)**, **Tailwind CSS v4**, dan **TradingView Lightweight Charts v5**. Aplikasi **tertutup untuk umum**: seluruh halaman dan API berada di balik login **Firebase Authentication** dan persetujuan **Admin Master** yang datanya tersimpan di **Cloud Firestore**.
 
@@ -11,7 +11,7 @@ Aplikasi web terminal trading ekosistem **Solana** dalam **Mode Paper Trading**,
 - [Panduan Git, Konvensi Commit, Rilis & Changelog](docs/GIT_WORKFLOW.md) — aturan commit message, branching, Semantic Versioning, release tag, dan kewajiban memperbarui changelog setiap perubahan.
 - [Product Requirements Document (PRD)](docs/PRD.md) — visi produk, fitur utama, batasan, dan roadmap.
 - [Dokumentasi Arsitektur](docs/ARCHITECTURE.md) — struktur proyek, alur data, API internal, manajemen state, dan catatan teknis.
-- [Desain Agentic Auto-Trader (Multi-Agen & OpenRouter)](docs/AI_AGENT.md) — pemindai peluang harian, sinyal Whale Tracker ke auto-trade, analisa wallet, diskusi Bull/Bear/Chair, introspeksi & revisi mingguan (Playbook berversi), guardrails risiko, dan pemilihan model OpenRouter untuk 10 modul AI.
+- [Desain Agentic Auto-Trader (Multi-Agen & OpenRouter)](docs/AI_AGENT.md) — pemindai peluang berkala, Whale Scrapper (100 wallet top / 3 hari + webhook trading), analisa wallet, diskusi Bull/Bear/Chair, introspeksi & revisi mingguan (Playbook berversi), guardrails risiko, dan pemilihan model OpenRouter untuk 10 modul AI.
 
 ## Fitur Utama
 
@@ -24,7 +24,7 @@ Aplikasi web terminal trading ekosistem **Solana** dalam **Mode Paper Trading**,
 - **Portofolio Paper Trading** (`10,000 USDC`, `12.5 SOL`, `850 JUP`) lengkap dengan Unrealized/Realized PnL, Order Terbuka, Riwayat, dan tombol `Reset Demo`.
 - **Sinkronisasi Cloud per Pengguna (Cloud Firestore)** — favorit, pair aktif, timeframe, portofolio paper, order/riwayat trading, routing model (termasuk konfigurasi kustom), preset, guardrails, otomasi, whale watchlist, playbook, dan riwayat AI agent tersimpan di Firestore `users/{uid}/appState/{trading|agent}` sehingga tetap sama saat berpindah perangkat. `localStorage` hanya berfungsi sebagai cache offline per-uid; status sinkron & tombol sinkron manual ada di menu akun TopNav.
 - **Modal Dompet Solana** mendukung mode Paper Trading serta deteksi ekstensi Phantom, Solflare, dan Backpack.
-- **AI Trading Room (`/agent`)** — 10 modul agen OpenRouter: pemindai peluang harian, Whale Tracker, analisa wallet, debat Bull/Bear/Chair, guardrails risiko, auto-paper trading, dan introspeksi mingguan dengan Playbook berversi. Setiap aksi AI dihitung terhadap kuota harian pengguna.
+- **AI Trading Room (`/agent`)** - 10 modul agen OpenRouter: pemindai peluang berkala saat Auto-Trader aktif (intensitas dapat diatur), Whale Scrapper yang mencari & memperbarui posisi 100 wallet top setiap 3 hari beserta webhook notifikasi trading wallet (Helius), analisa wallet, debat Bull/Bear/Chair, guardrails risiko, auto-paper trading, dan introspeksi mingguan dengan Playbook berversi. Setiap aksi AI dihitung terhadap kuota harian pengguna.
 - **Versi & Changelog di Aplikasi** — badge versi di navigasi atas membuka modal riwayat rilis di halaman Terminal maupun AI Agent.
 
 ## Autentikasi Firebase & Kontrol Akses
@@ -46,13 +46,14 @@ Salin `.env.example` → `.env` lalu isi:
 | `PUBLIC_FIREBASE_API_KEY`, `PUBLIC_FIREBASE_AUTH_DOMAIN`, `PUBLIC_FIREBASE_PROJECT_ID`, `PUBLIC_FIREBASE_APP_ID` | Publik (runtime) | Konfigurasi Firebase Web App. Dibaca saat runtime — cukup restart server setelah diubah. |
 | `FIREBASE_SERVICE_ACCOUNT_JSON` **atau** `FIREBASE_SERVICE_ACCOUNT_BASE64` **atau** `FIREBASE_PROJECT_ID` + `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY` | Rahasia server | Kredensial service account untuk verifikasi ID token & akses Firestore. Jangan pernah di-commit. |
 | `OPENROUTER_API_KEY`, `OPENROUTER_SITE_URL`, `OPENROUTER_APP_NAME` | Opsional | Inferensi LLM live di AI Trading Room (tanpa ini → mode simulasi deterministik). |
-| `SOLANA_RPC_URL`, `HELIUS_API_KEY` | Opsional | Data on-chain live untuk analisa wallet (`HELIUS_API_KEY` belum dibaca kode; masukkan URL RPC lengkap ke `SOLANA_RPC_URL`). |
+| `SOLANA_RPC_URL` | Opsional | URL RPC Solana lengkap untuk data on-chain live analisa wallet. |
+| `HELIUS_API_KEY`, `WHALE_WEBHOOK_SECRET`, `PUBLIC_APP_URL` | Opsional | Integrasi Whale Scrapper: mendaftarkan/memperbarui webhook Helius untuk 100 wallet top ke `PUBLIC_APP_URL/api/webhooks/whale` dan memverifikasi secret notifikasi trading wallet. Tanpa ini Whale Scrapper tetap berjalan dalam mode simulasi tanpa webhook. |
 
 Jika env Firebase belum lengkap, aplikasi menampilkan layar panduan setup dan **tidak membuka akses data**. Panduan langkah demi langkah (membuat project, mengaktifkan provider, Firestore rules, service account, membuat `.env` satu baris/base64, troubleshooting) ada di **[docs/AUTH_FIREBASE.md](docs/AUTH_FIREBASE.md)**.
 
 ## Versi & Changelog di Aplikasi
 
-- **Versi aplikasi** dibaca dari `package.json` (`version`) dan ditampilkan sebagai badge `v1.4.0` di `TopNav` (halaman `/`, `/agent`, `/admin`), pada layar login, dan di footer Panel Admin. Klik badge tersebut untuk membuka modal **Versi & Changelog**.
+- **Versi aplikasi** dibaca dari `package.json` (`version`) dan ditampilkan sebagai badge `v1.5.0` di `TopNav` (halaman `/`, `/agent`, `/admin`), pada layar login, dan di footer Panel Admin. Klik badge tersebut untuk membuka modal **Versi & Changelog**.
 - **Modal Versi & Changelog** tersedia di semua layar (termasuk sebelum login) dan menampilkan versi aktif, tanggal rilis terbaru, ringkasan rilis, serta daftar perubahan per kategori: `Ditambahkan`, `Diubah`, `Usang`, `Dihapus`, `Diperbaiki`, dan `Keamanan`.
 - **Sumber data tunggal:** `src/lib/changelog.json`. File ini dipakai oleh modal aplikasi dan oleh skrip rilis untuk membuat ulang [CHANGELOG.md](CHANGELOG.md).
 - **Setiap perubahan wajib dicatat** di bagian `Unreleased` pada `src/lib/changelog.json`. Saat rilis, `bun run release <patch|minor|major>` memindahkan entri tersebut menjadi versi baru, memperbarui `package.json`, membuat ulang `CHANGELOG.md`, membuat commit `chore(release): rilis vX.Y.Z`, dan annotated tag `vX.Y.Z`.

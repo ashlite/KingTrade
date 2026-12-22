@@ -2,11 +2,13 @@ import type {
 	AgentModuleId,
 	AgentModuleMeta,
 	AutomationConfig,
+	DiscoveryIntensity,
 	GuardrailsConfig,
 	ModuleModelConfig,
 	OpenRouterModelInfo,
 	PlaybookVersion,
 	RoutingPreset,
+	WhaleScraperState,
 	WhaleWallet
 } from './types.ts';
 
@@ -19,9 +21,9 @@ export const AGENT_MODULES: AgentModuleMeta[] = [
 	},
 	{
 		id: 'smart_money',
-		label: 'Whale Tracker',
+		label: 'Whale Scrapper',
 		group: 'Discovery',
-		description: 'Menilai sinyal akumulasi/distribusi dari wallet smart money.'
+		description: 'Mencari & memperbarui posisi 100 wallet top tiap 3 hari, serta menganalisa sinyal trading dari webhook.'
 	},
 	{
 		id: 'wallet_profiler',
@@ -310,18 +312,71 @@ export const ROUTING_PRESETS: Record<PresetTier, Record<AgentModuleId, ModuleMod
 	pro: buildRoutingPreset('pro')
 };
 
+export const WHALE_SCRAPER_WALLET_LIMIT = 100;
+export const WHALE_SCRAPER_INTERVAL_DAYS = 3;
+export const WHALE_SCRAPER_INTERVAL_MS = WHALE_SCRAPER_INTERVAL_DAYS * 86_400_000;
+
+export const DISCOVERY_INTERVAL_PRESETS: Record<Exclude<DiscoveryIntensity, 'custom'>, number> = {
+	low: 240,
+	medium: 60,
+	high: 15
+};
+
+export const DISCOVERY_INTENSITY_OPTIONS: Array<{
+	value: DiscoveryIntensity;
+	label: string;
+	shortLabel: string;
+}> = [
+	{ value: 'low', label: 'Rendah — tiap 4 jam', shortLabel: 'Rendah (4 jam)' },
+	{ value: 'medium', label: 'Sedang — tiap 1 jam', shortLabel: 'Sedang (1 jam)' },
+	{ value: 'high', label: 'Tinggi — tiap 15 menit', shortLabel: 'Tinggi (15 menit)' },
+	{ value: 'custom', label: 'Kustom — atur interval manual', shortLabel: 'Kustom' }
+];
+
+/** Menghitung interval discovery efektif (menit) berdasarkan intensitas yang dipilih. */
+export function resolveDiscoveryIntervalMinutes(
+	automation: Pick<AutomationConfig, 'discoveryIntensity' | 'scanIntervalMinutes'>
+): number {
+	if (automation.discoveryIntensity === 'custom') {
+		const custom = Math.round(Number(automation.scanIntervalMinutes) || 60);
+		return Math.max(5, Math.min(1440, custom));
+	}
+	return DISCOVERY_INTERVAL_PRESETS[automation.discoveryIntensity] ?? DISCOVERY_INTERVAL_PRESETS.medium;
+}
+
+export function discoveryIntensityLabel(automation: Pick<AutomationConfig, 'discoveryIntensity'>): string {
+	const found = DISCOVERY_INTENSITY_OPTIONS.find((opt) => opt.value === automation.discoveryIntensity);
+	return found ? found.shortLabel : 'Sedang (1 jam)';
+}
+
 export const DEFAULT_AUTOMATION: AutomationConfig = {
 	dailyScanEnabled: true,
-	scanIntervalMinutes: 240,
+	discoveryIntensity: 'medium',
+	scanIntervalMinutes: DISCOVERY_INTERVAL_PRESETS.medium,
 	minOpportunityScore: 72,
 	autoDebateScanner: true,
 	autoTradeWhaleSignals: false,
 	minWhaleTxUsd: 5000,
 	executionMode: 'semi-auto',
+	whaleScraperEnabled: true,
 	weeklyReviewEnabled: true,
 	weeklyReviewDay: 'Minggu',
 	weeklyReviewHourWib: 21,
 	weeklyApplyMode: 'review-and-approve'
+};
+
+export const DEFAULT_WHALE_SCRAPER_STATE: WhaleScraperState = {
+	lastRunAt: null,
+	lastRunStatus: 'idle',
+	lastRunSource: null,
+	lastRunError: null,
+	positionsUpdated: 0,
+	webhookAvailable: false,
+	webhookRegistered: false,
+	webhookId: null,
+	webhookRegisteredAt: null,
+	webhookLastEventAt: null,
+	webhookError: null
 };
 
 export const DEFAULT_GUARDRAILS: GuardrailsConfig = {
@@ -343,7 +398,8 @@ export const DEFAULT_WHALES: WhaleWallet[] = [
 		winRatePct: 68.4,
 		avgTradeUsd: 24500,
 		active: true,
-		addedAt: Date.now() - 86_400_000 * 14
+		addedAt: Date.now() - 86_400_000 * 14,
+		source: 'manual'
 	},
 	{
 		address: '9mQv3bT7kL2wP5xR8nC1jF4hD6sA9eG3uY2vK7pM',
@@ -351,7 +407,8 @@ export const DEFAULT_WHALES: WhaleWallet[] = [
 		winRatePct: 64.1,
 		avgTradeUsd: 42000,
 		active: true,
-		addedAt: Date.now() - 86_400_000 * 9
+		addedAt: Date.now() - 86_400_000 * 9,
+		source: 'manual'
 	},
 	{
 		address: '4bNn8xK2qW6rM9vT3cP7jH1fD5sA8eG2uZ4yL6mQ',
@@ -359,7 +416,8 @@ export const DEFAULT_WHALES: WhaleWallet[] = [
 		winRatePct: 58.7,
 		avgTradeUsd: 11800,
 		active: false,
-		addedAt: Date.now() - 86_400_000 * 4
+		addedAt: Date.now() - 86_400_000 * 4,
+		source: 'manual'
 	}
 ];
 

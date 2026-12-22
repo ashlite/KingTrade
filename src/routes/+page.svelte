@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, onDestroy } from 'svelte';
+	import { onMount } from 'svelte';
 	import { X } from '@lucide/svelte';
 	import { store } from '#lib/store.svelte.ts';
 	import TopNav from '#lib/components/TopNav.svelte';
@@ -15,10 +15,6 @@
 
 	onMount(() => {
 		store.init();
-	});
-
-	onDestroy(() => {
-		store.destroy();
 	});
 </script>
 

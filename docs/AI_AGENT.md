@@ -23,7 +23,7 @@ Seluruh penalaran LLM berjalan melalui **OpenRouter**, sehingga pengguna dapat m
 flowchart TD
     subgraph DISC["Tahap 0 — Discovery & Sinyal Peluang (Otomatis)"]
         CRON["Jadwal Harian / Interval (Bun Scheduler)"] --> SCAN["opportunity_scanner\n(DexScreener Trending + Watchlist)"]
-        WHALE_EV["Webhook / Polling Helius\n(Akumulasi / Swap Whale)"] --> SM["smart_money / Whale Tracker\n(Filter Win-Rate & Ambang USD)"]
+        WHALE_EV["Webhook Helius\n(Notifikasi Trading Wallet)"] --> SM["smart_money / Whale Scrapper\n(Top 100 Wallet / 3 Hari + Filter USD)"]
         MANUAL["Input Manual / Trigger Chart"] --> QUEUE
         SCAN -- "Top 3-5 Kandidat" --> QUEUE["Antrean Peluang\n(Dedup & Cooldown)"]
         SM -- "Whale Opportunity Signal" --> QUEUE
@@ -62,7 +62,7 @@ flowchart TD
 | ID Modul | Nama | Tugas Utama | Sumber Data |
 | --- | --- | --- | --- |
 | `opportunity_scanner` | **Daily Opportunity Finder** | Memindai pasar Solana secara terjadwal (misal tiap pagi/interval 4 jam), menyaring lonjakan volume, likuiditas sehat, dan momentum harga untuk memilih **3–5 kandidat terbaik** sebelum masuk diskusi multi-agen. | Jupiter Token API v2 via `/api/markets` (250 koin market cap teratas dikirim ke scanner), `/api/candles` |
-| `smart_money` | **Whale & Smart Money Tracker** | Memantau wallet referensi/smart money secara berkelanjutan. Jika terjadi **akumulasi/swap signifikan** yang lolos filter, otomatis mengirim sinyal peluang ke **Antrean Peluang → Auto-Trade Pipeline**. | Helius Enhanced TX / Solana RPC / Watchlist Wallet |
+| `smart_money` | **Whale Scrapper (Smart Money)** | Mencari & memperbarui posisi **100 wallet top setiap 3 hari** (otomatis/manual), lalu menerima notifikasi webhook saat wallet trading, menganalisa sinyalnya, dan meneruskan sinyal signifikan ke **Antrean Peluang → Auto-Trade Pipeline**. | Webhook Helius Enhanced TX (`/api/webhooks/whale`) / Whale Scrapper API / Watchlist Wallet |
 
 ### B. Modul Analis (Round 1 — Paralel)
 | ID Modul | Nama | Tugas Utama | Tool Data |
@@ -88,17 +88,20 @@ flowchart TD
 
 ## 4. Alur Otomatisasi Discovery → Diskusi → Auto-Trade → Introspeksi
 
-### 4.1 Jalur Harian (`opportunity_scanner`)
-1. Scheduler di server Bun menjalankan scan sesuai jadwal pengguna (default: tiap `4 jam` atau jam tertentu WIB).
-2. *Pre-filter* deterministik menyaring likuiditas (`>= $250K`), volume 24 jam (`>= $500K`), blacklist, dan cooldown.
-3. `opportunity_scanner` memberi skor peluang (`0–100`) & merangkum alasan masuk untuk **3–5 kandidat teratas**.
-4. Kandidat masuk ke **Top Opportunities**; jika `autoDebateScanner` aktif dan skor `>= minOpportunityScore`, otomatis diteruskan ke diskusi multi-agen.
+### 4.1 Jalur Discovery Berkala (`opportunity_scanner`)
+1. Saat **Auto-Trader ON** dan `dailyScanEnabled` aktif, scheduler di klien (berjalan selama aplikasi terbuka, dari root layout) menjalankan discovery secara berkala selama jumlah **posisi terbuka < `maxConcurrentPositions`**.
+2. **Intensitas pencarian** diatur di Agent Settings (`discoveryIntensity`): `low` = tiap 4 jam, `medium` = tiap 1 jam (default), `high` = tiap 15 menit, atau `custom` (5–1440 menit). Menyalakan Auto-Trader langsung menjalankan siklus pertama; status & hitung mundur tampil di tab **Peluang**.
+3. Jika slot posisi penuh, budget LLM harian habis, atau kuota AI habis (`429`), discovery otomatis dijeda dan menampilkan alasannya. Discovery dilanjutkan otomatis setelah posisi ditutup / reset kuota 00:00 WIB.
+4. *Pre-filter* deterministik menyaring likuiditas (`>= $200K`) dan volume 24 jam (`>= $500K`).
+5. `opportunity_scanner` memberi skor peluang (`0–100`) & merangkum alasan masuk untuk **3–5 kandidat teratas**.
+6. Kandidat masuk ke **Top Opportunities**; jika `autoDebateScanner` aktif dan skor `>= minOpportunityScore`, kandidat yang belum dipegang/di-debat dalam cooldown diteruskan ke diskusi multi-agen. Pada mode `auto-paper`, siklus memproses kandidat sampai slot posisi penuh; pada `semi-auto`/`advisory` dibatasi 1 kandidat per siklus agar tidak membanjiri antrean.
 
-### 4.2 Jalur Event Whale (`smart_money` → Auto-Trade)
-1. Sistem memantau wallet whale/*smart money* yang terdaftar.
-2. Transaksi akumulasi di atas `minWhaleTxUsd` membentuk **Whale Opportunity Event**.
-3. Sinyal **tidak** langsung *blind copy-trade* — wajib melewati `token_risk`, `technical_analyst`, debat Bull vs Bear, `trading_chair`, dan guardrails (`whaleAntiChase`, dll.).
-4. Jika `autoTradeWhaleSignals` aktif dan seluruh guardrails lolos, order dieksekusi di **Mode Auto-Paper** (atau meminta konfirmasi pada mode `Semi-Auto`).
+### 4.2 Jalur Whale Scrapper & Webhook Trading (`smart_money` → Auto-Trade)
+1. **Whale Scrapper** mencari & memperbarui posisi **100 wallet top** setiap **3 hari** (otomatis saat aplikasi terbuka, atau tombol **Scrape Sekarang**). Data wallet, peringkat, posisi, dan waktu scrape terakhir disimpan di state agen dan disinkronkan ke cloud.
+2. Jika `HELIUS_API_KEY`, `WHALE_WEBHOOK_SECRET`, dan `PUBLIC_APP_URL` (HTTPS publik) tersedia, saat scrape server mendaftarkan/memperbarui **webhook Helius** (`/api/webhooks/whale?uid=...&secret=...`) untuk seluruh wallet yang dipantau.
+3. Saat wallet trading, webhook menerima transaksi (Helius enhanced `SWAP` atau format ringkas kustom), memfilter wallet aktif & nilai transaksi `>= minWhaleTxUsd`, lalu menyimpan sinyal ke inbox Firestore pengguna. Klien melakukan polling berkala, menampilkan notifikasi, dan **menganalisa sinyal otomatis** lewat modul `smart_money` (endpoint `/api/agent/whale-analyze`).
+4. Sinyal **tidak** langsung *blind copy-trade* — wajib melewati `token_risk`, `technical_analyst`, debat Bull vs Bear, `trading_chair`, dan guardrails (`whaleAntiChase`, dll.).
+5. Jika `autoTradeWhaleSignals` aktif dan seluruh guardrails lolos, order dieksekusi di **Mode Auto-Paper** (atau meminta konfirmasi pada mode `Semi-Auto`).
 
 ### 4.3 Jalur Introspeksi & Revisi Mingguan (`weekly_retrospective`)
 1. **Pemicu:** Cron mingguan (default: **Minggu, 21:00 WIB**) atau tombol **Jalankan Review Mingguan** di UI.
@@ -146,14 +149,16 @@ Pada dropdown **Model Utama** dan **Fallback** (komponen `ModelSelect.svelte`), 
   },
   "automation": {
     "dailyScanEnabled": true,
-    "scanIntervalMinutes": 240,
+    "discoveryIntensity": "medium",
+    "scanIntervalMinutes": 60,
     "minOpportunityScore": 72,
     "autoDebateScanner": true,
     "autoTradeWhaleSignals": false,
     "minWhaleTxUsd": 5000,
-    "maxConcurrentPositions": 5,
+    "whaleScraperEnabled": true,
+    "executionMode": "semi-auto",
     "weeklyReviewEnabled": true,
-    "weeklyReviewDay": "sunday",
+    "weeklyReviewDay": "Minggu",
     "weeklyReviewHourWib": 21,
     "weeklyApplyMode": "review-and-approve"
   },
@@ -192,7 +197,10 @@ Sebelum eksekusi diizinkan, mesin deterministik (non-LLM) wajib memvalidasi:
 | --- | --- | --- |
 | `/api/agent/models` | `GET` | Katalog penuh model & harga token dari OpenRouter (cache 30 menit; `?refresh=1` untuk memaksa pembaruan). |
 | `/api/agent/scan-opportunities` | `POST` | Menjalankan `opportunity_scanner` dan mengembalikan Top 3–5 kandidat peluang harian. |
-| `/api/agent/whales` | `GET` / `POST` / `DELETE` | Mengelola watchlist wallet whale/smart money & melihat sinyal akumulasi terbaru. |
+| `/api/agent/whale-scraper` | `GET` / `POST` | `GET` status ketersediaan webhook; `POST` menjalankan Whale Scrapper (100 wallet top + update posisi) dan mendaftarkan/memperbarui webhook Helius bila env tersedia. |
+| `/api/agent/whale-signals` | `GET` / `POST` | `GET` mengambil antrean sinyal webhook pengguna; `POST` ack (`ackIds`) setelah sinyal diproses klien. |
+| `/api/agent/whale-analyze` | `POST` | Menganalisa satu sinyal trading whale dengan modul `smart_money` (dipanggil otomatis setelah webhook/simulasi). |
+| `/api/webhooks/whale` | `POST` (publik + secret) | Menerima notifikasi trading wallet dari Helius, memfilter wallet aktif & ambang USD, lalu menyimpan sinyal ke inbox Firestore pengguna. |
 | `/api/agent/analyze-wallet` | `POST` | Menjalankan `wallet_profiler` + `pnl_auditor` + opsi `token_risk`. |
 | `/api/agent/scan-token` | `POST` | Menjalankan `token_risk` untuk alamat mint SPL tertentu. |
 | `/api/agent/debate-trade` | `POST` | Menjalankan pipeline penuh Round 1→3 (memuat Playbook aktif terbaru) dan mengembalikan transkrip debat + proposal order tervalidasi guardrails. |
@@ -235,11 +243,11 @@ Sebelum eksekusi diizinkan, mesin deterministik (non-LLM) wajib memvalidasi:
 ## 8. Rencana Integrasi UI di King Trade
 
 1. **Halaman / Drawer `AI Trading Room` (`/agent`):**
-   - **Tab 1 — Peluang & Whale:** antrean **Top Opportunities** harian, tombol **Scan Sekarang**, feed **Whale Signals**, daftar wallet yang dipantau, toggle **Auto-Trade**.
-   - **Tab 2 — Analisa Wallet:** input alamat publik Solana, profil wallet, skor risiko, dan audit PnL.
+   - **Tab 1 — Peluang:** antrean **Top Opportunities** harian, tombol **Scan Sekarang**, panel **Status Discovery Otomatis** (slot posisi terbuka, intensitas & interval, hitung mundur scan berikutnya, alasan jeda seperti slot penuh/kuota/budget, ringkasan scan terakhir), dan toggle **Auto-Trader** di header.
+   - **Tab 2 — Analisa Wallet:** input alamat publik Solana, profil wallet, skor risiko, audit PnL, **satu kesatuan dengan Whale Scrapper & Smart Money Tracker**: status scrape terakhir/berikutnya, status webhook trading, tombol **Scrape Sekarang** (100 wallet top / 3 hari), form wallet manual, daftar wallet top beserta posisi terupdate, dan feed sinyal trading (webhook/simulasi) dengan hasil analisa otomatis serta tombol **Verifikasi AI**.
    - **Tab 3 — Diskusi & Eksekusi AI:** pilih token/sinyal, mode (`Advisory` / `Semi-Auto` / `Auto-Paper`), ruang transkrip debat (Bull vs Bear vs Chair), versi Playbook aktif, checklist guardrails, dan tombol eksekusi.
    - **Tab 4 — Introspeksi Mingguan & Playbook:** tombol **Jalankan Review 7 Hari**, kartu ringkasan performa per sumber sinyal & kalibrasi tiap agen, *diff* usulan revisi (`sebelum → sesudah`), tombol **Setujui Revisi**, dan riwayat versi dengan tombol **Rollback**.
-   - **Tab 5 — Pengaturan Model (OpenRouter) & Guardrails:** pemilihan model utama & fallback untuk **10 modul AI** lewat dropdown yang bisa dicari (nama/provider/ID, lengkap dengan harga & konteks), tombol **Refresh katalog** untuk mengambil daftar terbaru dari OpenRouter API, preset cepat dinamis (`hemat`/`seimbang`/`pro`) yang menyesuaikan katalog terkini, jadwal scan & jadwal review mingguan, ambang whale, batas biaya, dan *kill switch*. Seluruh konfigurasi agen, watchlist whale, playbook, dan riwayat debate/review disinkronkan ke Cloud Firestore (`users/{uid}/appState/agent`) sehingga sama di semua perangkat yang login dengan akun yang sama.
+   - **Tab 5 — Pengaturan Model (OpenRouter) & Guardrails:** pemilihan model utama & fallback untuk **10 modul AI** lewat dropdown yang bisa dicari (nama/provider/ID, lengkap dengan harga & konteks), tombol **Refresh katalog** untuk mengambil daftar terbaru dari OpenRouter API, preset cepat dinamis (`hemat`/`seimbang`/`pro`) yang menyesuaikan katalog terkini, toggle Discovery Otomatis, **Intensitas Pencarian Peluang** (`Rendah` 4 jam / `Sedang` 1 jam / `Tinggi` 15 menit / `Kustom` 5–1440 menit), `minOpportunityScore`, toggle Whale Scrapper otomatis, ambang whale, batas biaya, dan *kill switch*. Seluruh konfigurasi agen, watchlist whale, playbook, dan riwayat debate/review disinkronkan ke Cloud Firestore (`users/{uid}/appState/agent`) sehingga sama di semua perangkat yang login dengan akun yang sama.
 2. **Shortcut di Terminal Utama:**
    - Tombol **Cek Risiko AI** di `TokenHeader.svelte`.
    - Tombol **Minta Diskusi AI** di `TradePanel.svelte`.
@@ -258,9 +266,13 @@ OPENROUTER_API_KEY=sk-or-v1-your_openrouter_key
 OPENROUTER_SITE_URL=http://localhost:5173
 OPENROUTER_APP_NAME=King Trade
 
-# Sumber data on-chain Solana (opsional untuk data wallet & whale live)
+# Sumber data on-chain Solana & webhook Whale Scrapper (opsional)
 HELIUS_API_KEY=your_helius_api_key
 SOLANA_RPC_URL=https://mainnet.helius-rpc.com/?api-key=your_helius_api_key
+# URL publik HTTPS aplikasi untuk pendaftaran webhook Helius
+PUBLIC_APP_URL=https://kingtrade.example.com
+# Secret verifikasi endpoint publik /api/webhooks/whale
+WHALE_WEBHOOK_SECRET=generate_random_secret_min_32_chars
 ```
 
-Tanpa `OPENROUTER_API_KEY` atau `HELIUS_API_KEY`, seluruh alur **Daily Opportunity Scanner**, **Whale Signals**, **Roundtable Debate**, **Introspeksi Mingguan & Revisi Playbook**, **pemilihan model per modul**, dan **Auto-Paper Execution** tetap dapat diuji dalam mode **simulasi deterministik** (`source: "simulated"`). Namun seluruh fitur agen tetap berada di balik login **Firebase Authentication** dan persetujuan **Admin Master** serta tunduk pada limit kuota AI harian pengguna (lihat [AUTH_FIREBASE.md](AUTH_FIREBASE.md)); env Firebase (`PUBLIC_FIREBASE_*` + kredensial service account) wajib diisi.
+Tanpa `OPENROUTER_API_KEY`, seluruh alur **Discovery Otomatis**, **Whale Scrapper**, **Roundtable Debate**, **Introspeksi Mingguan & Revisi Playbook**, **pemilihan model per modul**, dan **Auto-Paper Execution** tetap dapat diuji dalam mode **simulasi deterministik** (`source: "simulated"`). Tanpa `HELIUS_API_KEY` + `WHALE_WEBHOOK_SECRET` + `PUBLIC_APP_URL` (HTTPS publik), Whale Scrapper tetap mencari & memperbarui posisi 100 wallet top dalam mode simulasi; jika hanya `WHALE_WEBHOOK_SECRET` yang diisi, endpoint `/api/webhooks/whale` tetap dapat menerima webhook manual dari provider lain, sedangkan pendaftaran webhook otomatis ke Helius membutuhkan `HELIUS_API_KEY` dan URL publik HTTPS. Namun seluruh fitur agen tetap berada di balik login **Firebase Authentication** dan persetujuan **Admin Master** serta tunduk pada limit kuota AI harian pengguna (lihat [AUTH_FIREBASE.md](AUTH_FIREBASE.md)); env Firebase (`PUBLIC_FIREBASE_*` + kredensial service account) wajib diisi.

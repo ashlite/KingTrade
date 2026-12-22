@@ -139,7 +139,7 @@ Aplikasi dibangun menggunakan **Bun** dan **SvelteKit (Svelte 5)** dengan tampil
 - **Transaksi On-Chain Opsional** (toggle eksplisit antara `Paper Mode` dan `Live Wallet Mode`).
 - **Export Riwayat Trading (CSV)** dan halaman analitik performa (Win Rate, Max Drawdown, Equity Curve).
 - **Alert Harga** via notifikasi browser/webhook.
-- **King Trade Agentic Auto-Trader (OpenRouter)** — pemindai peluang harian (`opportunity_scanner`), sinyal **Whale Tracker** ke diskusi multi-agen (Bull vs Bear vs Trading Chair), **Introspeksi & Revisi Mingguan (`weekly_retrospective`)** dengan Playbook berversi & rollback, pemilihan model OpenRouter untuk 10 modul AI, guardrails risiko, dan eksekusi Auto-Paper. Lihat rancangan lengkap di [AI_AGENT.md](AI_AGENT.md).
+- **King Trade Agentic Auto-Trader (OpenRouter)** — pemindai peluang berkala saat Auto-Trader aktif (`opportunity_scanner`, intensitas diatur di Agent Settings), **Whale Scrapper** (`smart_money`) yang mencari & memperbarui posisi 100 wallet top setiap 3 hari dan menerima webhook trading wallet untuk dianalisa, diskusi multi-agen (Bull vs Bear vs Trading Chair), **Introspeksi & Revisi Mingguan (`weekly_retrospective`)** dengan Playbook berversi & rollback, pemilihan model OpenRouter untuk 10 modul AI, guardrails risiko, dan eksekusi Auto-Paper. Lihat rancangan lengkap di [AI_AGENT.md](AI_AGENT.md).
 
 ---
 

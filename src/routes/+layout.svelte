@@ -1,8 +1,9 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import './layout.css';
 	import { X, CheckCircle2, AlertCircle, Info, Crown, LoaderCircle } from '@lucide/svelte';
 	import { store } from '#lib/store.svelte.ts';
+	import { agentStore } from '#lib/agent/store.svelte.ts';
 	import { authStore } from '#lib/auth.svelte.ts';
 	import AuthScreen from '#lib/components/AuthScreen.svelte';
 	import AccessStatusScreen from '#lib/components/AccessStatusScreen.svelte';
@@ -14,6 +15,23 @@
 
 	onMount(() => {
 		authStore.init();
+	});
+
+	// Store trading & AI agent hidup di root layout agar Auto-Trader, discovery berkala,
+	// Whale Scrapper, dan polling webhook tetap berjalan saat berpindah halaman.
+	$effect(() => {
+		if (authStore.status === 'approved') {
+			untrack(() => {
+				store.init();
+				agentStore.init();
+				agentStore.ensureSchedulers();
+			});
+		} else if (authStore.status === 'unauthenticated' || authStore.status === 'suspended') {
+			untrack(() => {
+				agentStore.stopSchedulers();
+				store.destroy();
+			});
+		}
 	});
 </script>
 

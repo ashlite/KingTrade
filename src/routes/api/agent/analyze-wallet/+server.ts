@@ -143,7 +143,7 @@ export const POST: RequestHandler = async ({ request, fetch, locals }) => {
 			parsed?.recommendations && parsed.recommendations.length > 0
 				? parsed.recommendations
 				: [
-						'Gunakan batas anti-chase jika ingin menjadikan wallet ini sumber sinyal Whale Tracker.',
+						'Gunakan batas anti-chase jika ingin menjadikan wallet ini sumber sinyal Whale Scrapper.',
 						'Validasi risiko kontrak token sebelum mengikuti akumulasi wallet ini.'
 					],
 		source: llm.ok || liveSolBalance !== null ? 'live' : 'simulated',

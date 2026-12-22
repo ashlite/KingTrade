@@ -14,6 +14,7 @@ export type AgentExecutionMode = 'advisory' | 'semi-auto' | 'auto-paper';
 export type WeeklyApplyMode = 'review-and-approve' | 'auto-apply-bounded';
 export type AgentStance = 'BULLISH' | 'BEARISH' | 'CAUTIOUS' | 'NEUTRAL' | 'BUY' | 'SELL' | 'HOLD';
 export type RoutingPreset = 'hemat' | 'seimbang' | 'pro' | 'kustom';
+export type DiscoveryIntensity = 'low' | 'medium' | 'high' | 'custom';
 
 export interface OpenRouterModelInfo {
 	id: string;
@@ -43,12 +44,17 @@ export interface AgentModuleMeta {
 
 export interface AutomationConfig {
 	dailyScanEnabled: boolean;
+	/** Intensitas pencarian peluang otomatis saat Auto-Trader aktif. */
+	discoveryIntensity: DiscoveryIntensity;
+	/** Interval efektif (menit); dipakai langsung saat discoveryIntensity = 'custom'. */
 	scanIntervalMinutes: number;
 	minOpportunityScore: number;
 	autoDebateScanner: boolean;
 	autoTradeWhaleSignals: boolean;
 	minWhaleTxUsd: number;
 	executionMode: AgentExecutionMode;
+	/** Whale Scrapper mencari & memperbarui posisi 100 wallet top setiap 3 hari. */
+	whaleScraperEnabled: boolean;
 	weeklyReviewEnabled: boolean;
 	weeklyReviewDay: string;
 	weeklyReviewHourWib: number;
@@ -67,6 +73,17 @@ export interface GuardrailsConfig {
 	maxDailyCostUsd: number;
 }
 
+export interface WhalePosition {
+	symbol: string;
+	mint?: string;
+	amount: number;
+	valueUsd: number;
+	sharePct: number;
+	entryPrice?: number;
+	pnlPct?: number;
+	updatedAt: number;
+}
+
 export interface WhaleWallet {
 	address: string;
 	label: string;
@@ -74,6 +91,11 @@ export interface WhaleWallet {
 	avgTradeUsd: number;
 	active: boolean;
 	addedAt: number;
+	/** Peringkat 1–100 hasil Whale Scrapper. */
+	rank?: number;
+	source?: 'manual' | 'scrapper';
+	lastScrapedAt?: number;
+	positions?: WhalePosition[];
 }
 
 export interface WhaleSignal {
@@ -87,6 +109,29 @@ export interface WhaleSignal {
 	entryPrice: number;
 	timestamp: number;
 	status: 'new' | 'debated' | 'executed' | 'blocked';
+	/** Asal sinyal: simulasi lokal atau webhook trading wallet (Helius). */
+	source?: 'simulated' | 'webhook' | 'manual';
+	txSignature?: string;
+	/** Hasil analisa modul smart_money (Whale Scrapper) atas sinyal trading. */
+	analysis?: string;
+	analysisStance?: AgentStance;
+	analysisKeyPoints?: string[];
+	analysisModel?: string;
+	analyzedAt?: number;
+}
+
+export interface WhaleScraperState {
+	lastRunAt: number | null;
+	lastRunStatus: 'idle' | 'running' | 'success' | 'error';
+	lastRunSource: 'live' | 'simulated' | null;
+	lastRunError: string | null;
+	positionsUpdated: number;
+	webhookAvailable: boolean;
+	webhookRegistered: boolean;
+	webhookId: string | null;
+	webhookRegisteredAt: number | null;
+	webhookLastEventAt: number | null;
+	webhookError: string | null;
 }
 
 export interface OpportunityCandidate {

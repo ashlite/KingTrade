@@ -190,7 +190,7 @@ export const POST: RequestHandler = async ({ request, fetch, locals }) => {
 
 	riskMsg.label = 'Token Risk Scanner';
 	techMsg.label = 'Technical Analyst';
-	smartMsg.label = 'Whale Tracker';
+	smartMsg.label = 'Whale Scrapper';
 
 	// Round 2: Bull vs Bear debate
 	const [bullMsg, bearMsg] = await Promise.all([

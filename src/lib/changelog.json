@@ -3,8 +3,25 @@
 		{
 			"version": "Unreleased",
 			"date": null,
-			"title": "",
-			"changes": []
+			"title": "Rilis v1.5.0: discovery otomatis berkala, Whale Scrapper 100 wallet + webhook trading, dan penataan ulang tab AI Agent.",
+			"changes": [
+				{
+					"type": "added",
+					"text": "Auto-Trader kini menjalankan Discovery otomatis berkala selama posisi terbuka masih di bawah maxConcurrentPositions: menyalakan Auto-Trader langsung memulai siklus pertama, panel status menampilkan slot posisi, intensitas, hitung mundur scan berikutnya, ringkasan scan terakhir, serta alasan jeda (slot penuh/kuota/budget). Intensitas pencarian dapat diatur di Agent Settings (Rendah 4 jam, Sedang 1 jam, Tinggi 15 menit, Kustom 5–1440 menit)."
+				},
+				{
+					"type": "added",
+					"text": "Whale Tracker diganti menjadi Whale Scrapper (modul smart_money): mencari dan memperbarui posisi 100 wallet top setiap 3 hari secara otomatis/manual, lengkap dengan peringkat, win rate, dan posisi tiap wallet yang disinkronkan ke cloud. Section Whale & Smart Money Tracker dipindahkan ke subhalaman Analisa Wallet agar menjadi satu kesatuan."
+				},
+				{
+					"type": "added",
+					"text": "Integrasi webhook trading wallet Helius: endpoint publik /api/webhooks/whale (verifikasi WHALE_WEBHOOK_SECRET), pendaftaran/pembaruan webhook otomatis saat scrape bila HELIUS_API_KEY + PUBLIC_APP_URL HTTPS tersedia, inbox sinyal Firestore, polling di klien, serta analisa otomatis tiap sinyal lewat modul smart_money (/api/agent/whale-analyze) sebelum opsi auto-debate/auto-trade."
+				},
+				{
+					"type": "changed",
+					"text": "TradingStore & AgentStore diinisialisasi dari root layout sehingga Auto-Trader, discovery berkala, Whale Scrapper, dan polling webhook tetap berjalan saat berpindah halaman; tab Peluang kini fokus ke scanner + status discovery, sedangkan Analisa Wallet memuat wallet analyzer dan Whale Scrapper dalam satu halaman."
+				}
+			]
 		},
 		{
 			"version": "1.4.0",
