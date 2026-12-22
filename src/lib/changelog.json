@@ -3,8 +3,25 @@
 		{
 			"version": "Unreleased",
 			"date": null,
-			"title": "",
-			"changes": []
+			"title": "Rilis v1.1.2: perbaikan gerbang login, logout, grafik candlestick, dan favicon logo King Trade.",
+			"changes": [
+				{
+					"type": "fixed",
+					"text": "Gerbang autentikasi di +layout.svelte dipulihkan (sebelumnya terlewati oleh {#if true}) sehingga halaman Terminal, AI Agent, dan Panel Admin hanya tampil untuk pengguna Firebase yang sudah login dan disetujui."
+				},
+				{
+					"type": "fixed",
+					"text": "Grafik candlestick kembali termuat: request /api/candles dan /api/prices tidak lagi dikirim tanpa ID token (401) karena konten aplikasi tidak dirender sebelum sesi approved."
+				},
+				{
+					"type": "fixed",
+					"text": "Tombol Keluar kini mengakhiri sesi Firebase lalu mengarahkan pengguna ke layar login dengan window.location.replace sehingga tidak kembali ke tampilan aplikasi."
+				},
+				{
+					"type": "changed",
+					"text": "Favicon dan ikon aplikasi diganti dari logo Svelte menjadi logo King Trade (mahkota di atas gradient ungu-hijau): favicon.ico, favicon.svg, apple-touch-icon, icon-192, icon-512, dan site.webmanifest."
+				}
+			]
 		},
 		{
 			"version": "1.1.1",

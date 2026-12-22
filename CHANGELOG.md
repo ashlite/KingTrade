@@ -6,6 +6,18 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ## [Unreleased]
 
+Rilis v1.1.2: perbaikan gerbang login, logout, grafik candlestick, dan favicon logo King Trade.
+
+### Diubah
+
+- Favicon dan ikon aplikasi diganti dari logo Svelte menjadi logo King Trade (mahkota di atas gradient ungu-hijau): favicon.ico, favicon.svg, apple-touch-icon, icon-192, icon-512, dan site.webmanifest.
+
+### Diperbaiki
+
+- Gerbang autentikasi di +layout.svelte dipulihkan (sebelumnya terlewati oleh {#if true}) sehingga halaman Terminal, AI Agent, dan Panel Admin hanya tampil untuk pengguna Firebase yang sudah login dan disetujui.
+- Grafik candlestick kembali termuat: request /api/candles dan /api/prices tidak lagi dikirim tanpa ID token (401) karena konten aplikasi tidak dirender sebelum sesi approved.
+- Tombol Keluar kini mengakhiri sesi Firebase lalu mengarahkan pengguna ke layar login dengan window.location.replace sehingga tidak kembali ke tampilan aplikasi.
+
 ## [1.1.1] - 2026-12-23
 
 Rilis v1.1.1: seluruh variabel env dari .env.example dideklarasikan di docker-compose.yml.
