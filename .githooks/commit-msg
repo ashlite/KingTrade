@@ -1,0 +1,53 @@
+#!/usr/bin/env sh
+# Hook validasi pesan commit King Trade — Conventional Commits.
+# Dokumentasi: docs/GIT_WORKFLOW.md
+# Aktifkan di clone baru: git config core.hooksPath .githooks
+
+MSG_FILE="$1"
+FIRST_LINE=$(head -n 1 "$MSG_FILE" | tr -d '\r')
+MAX_LENGTH=72
+
+# Lewati pesan yang dibuat otomatis oleh Git (merge, revert, fixup/squash/amend, reapply).
+case "$FIRST_LINE" in
+	Merge\ *|Revert\ \"*\"|fixup!\ *|squash!\ *|amend!\ *|Reapply\ *)
+		exit 0
+		;;
+esac
+
+PATTERN='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .+$'
+
+if ! printf '%s\n' "$FIRST_LINE" | grep -Eq "$PATTERN"; then
+	echo "✖ Pesan commit ditolak: baris pertama tidak sesuai format Conventional Commits." >&2
+	echo "  Format : <tipe>(<scope>): <deskripsi>" >&2
+	echo "  Contoh : feat(ui): tambahkan modal changelog" >&2
+	echo "  Tipe   : feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert" >&2
+	echo "  Panduan: docs/GIT_WORKFLOW.md" >&2
+	exit 1
+fi
+
+case "$FIRST_LINE" in
+	*.)
+		echo "✖ Pesan commit ditolak: baris pertama tidak boleh diakhiri titik." >&2
+		exit 1
+		;;
+esac
+
+if [ "${#FIRST_LINE}" -gt "$MAX_LENGTH" ]; then
+	echo "✖ Pesan commit ditolak: baris pertama ${#FIRST_LINE} karakter (maksimal ${MAX_LENGTH})." >&2
+	echo "  Ringkas deskripsi di baris pertama, lalu jelaskan detailnya di body." >&2
+	exit 1
+fi
+
+# Jika ada body, harus ada satu baris kosong setelah subjek.
+SECOND_LINE=$(sed -n '2p' "$MSG_FILE" | tr -d '\r')
+if [ -n "$SECOND_LINE" ]; then
+	case "$SECOND_LINE" in
+		\#*) ;;
+		*)
+			echo "✖ Pesan commit ditolak: beri satu baris kosong antara subjek dan body." >&2
+			exit 1
+			;;
+	esac
+fi
+
+exit 0
