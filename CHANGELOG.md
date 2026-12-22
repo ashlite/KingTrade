@@ -6,6 +6,8 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-23
+
 Rilis v1.1.2: perbaikan gerbang login, logout, grafik candlestick, dan favicon logo King Trade.
 
 ### Diubah
