@@ -6,6 +6,8 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-22
+
 Rilis v1.1.0: autentikasi Firebase, persetujuan pengguna tertutup, Panel Admin Master, dan limit kuota AI harian.
 
 ### Ditambahkan
