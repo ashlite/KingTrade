@@ -6,6 +6,8 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-23
+
 Rilis v1.3.0: daftar lengkap koin Solana dari Jupiter API, urut market cap, dan penghapusan mini sparkline.
 
 ### Ditambahkan

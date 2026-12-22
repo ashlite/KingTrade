@@ -3,6 +3,12 @@
 		{
 			"version": "Unreleased",
 			"date": null,
+			"title": "",
+			"changes": []
+		},
+		{
+			"version": "1.3.0",
+			"date": "2026-12-23",
 			"title": "Rilis v1.3.0: daftar lengkap koin Solana dari Jupiter API, urut market cap, dan penghapusan mini sparkline.",
 			"changes": [
 				{
