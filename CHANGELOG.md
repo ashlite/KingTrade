@@ -6,6 +6,8 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-23
+
 Rilis v1.4.0: sinkronisasi state trading & AI agent ke Cloud Firestore per pengguna.
 
 ### Ditambahkan
