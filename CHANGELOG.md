@@ -6,6 +6,8 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-23
+
 Rilis v1.1.1: seluruh variabel env dari .env.example dideklarasikan di docker-compose.yml.
 
 ### Diubah
