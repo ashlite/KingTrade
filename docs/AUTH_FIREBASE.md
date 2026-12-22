@@ -35,7 +35,7 @@ Komponen utama:
 | Gerbang UI | `src/routes/+layout.svelte` | Menampilkan AuthScreen / layar menunggu / ditangguhkan / setup sebelum konten aplikasi |
 | Gerbang API | `src/hooks.server.ts` | Melindungi seluruh `/api/*` kecuali `/api/health` dan `/api/auth/*` |
 | Verifikasi token | `src/lib/server/firebase.ts` (`jose` + JWKS Google) | Memverifikasi ID token Firebase tanpa `firebase-admin` |
-| Firestore REST | `src/lib/server/firebase.ts` | Baca/tulis dokumen `meta/bootstrap` dan `users/{uid}` via service account |
+| Firestore REST | `src/lib/server/firebase.ts`, `src/lib/server/state.ts` | Baca/tulis `meta/bootstrap`, `users/{uid}`, dan state pengguna `users/{uid}/appState/{trading\|agent}` via service account |
 | Logika auth & kuota | `src/lib/server/auth.ts` | Bootstrap Admin Master, approval, limit, pencatatan pemakaian AI |
 | Panel Admin | `src/routes/admin/+page.svelte`, `src/lib/components/AdminUserCard.svelte` | Persetujuan, penangguhan, pengaturan limit, statistik |
 
@@ -170,7 +170,11 @@ users/{uid}                    → {
   usage:  { date: "YYYY-MM-DD", aiRuns: number, aiCostUsd: number },
   createdAt, updatedAt, lastLoginAt, approvedAt, approvedBy
 }
+users/{uid}/appState/trading  → { json: "<state trading>", updatedAt, schemaVersion }
+users/{uid}/appState/agent    → { json: "<state AI agent>", updatedAt, schemaVersion }
 ```
+
+Dokumen `appState/trading` menyimpan saldo/posisi/order/riwayat/favorit/pair aktif/timeframe; `appState/agent` menyimpan routing model, preset, guardrails, otomasi, whale watchlist, playbook, debate, dan review mingguan. Hanya server (service account) yang mengaksesnya; endpoint `/api/state/[section]` memakai UID dari ID token sehingga pengguna tidak dapat membaca/menulis state pengguna lain. Klien menyimpan cache per-UID di `localStorage` (`king-trade-solana-v1:{uid}`, `king-trade-agent-v1:{uid}`, `king-trade-sync-meta-v1:{uid}`) dan memigrasikan data lama sekali saat pertama login.
 
 ### 4.4 Penegakan limit AI
 
@@ -179,7 +183,7 @@ users/{uid}                    → {
 | Zona waktu reset | **WIB (UTC+7)** — kuota direset setiap pukul **00:00 WIB** (`todayWib()`). |
 | Cakupan limit | Aksi AI di `/api/agent/scan-opportunities`, `/api/agent/analyze-wallet`, `/api/agent/debate-trade`, `/api/agent/weekly-review`. |
 | Penghitungan | Setiap aksi = **1 run** + estimasi biaya OpenRouter (`estimatedCostUsd`; debat menjumlahkan seluruh panggilan LLM). Dalam mode simulasi (tanpa `OPENROUTER_API_KEY`) biaya = $0 namun run tetap dihitung. |
-| Bukan aksi AI | `/api/agent/models`, `/api/markets`, `/api/prices`, `/api/candles` tidak mengurangi kuota. |
+| Bukan aksi AI | `/api/agent/models`, `/api/markets`, `/api/prices`, `/api/candles`, `/api/state/*` tidak mengurangi kuota. |
 | Pemeriksaan | Sebelum aksi AI dimulai; jika habis → `429` dengan kode `AI_RUN_LIMIT` atau `AI_COST_LIMIT` dan pesan yang tampil sebagai toast di UI. |
 | Batas nilai | `dailyAiRuns`: bilangan bulat `0–100000`; `dailyAiCostUsd`: angka `0–1000`. Nilai `0` memblokir aksi AI pengguna. |
 | Admin Master | Bebas kuota (tetap tercatat di statistik). |
@@ -204,6 +208,7 @@ users/{uid}                    → {
 | `PATCH /api/admin/users/[uid]` | Approved + `role: admin` | Ubah `status` (`approved`/`suspended`) dan/atau `limits` |
 | `GET /api/markets`, `GET /api/candles` | Approved | Katalog koin Solana dari Jupiter Token API v2 (cache 60 detik) & candle Binance/simulasi; `GET /api/prices` (legacy CoinGecko) tetap tersedia |
 | `GET /api/prices` | Approved | Endpoint legacy harga CoinGecko untuk 9 token fallback |
+| `GET /api/state/[section]`, `PUT /api/state/[section]` | Approved (hanya state milik sendiri) | Baca/tulis state pengguna `trading` atau `agent` di Firestore `users/{uid}/appState/{section}` (maks. 800 KB) |
 | `GET /api/agent/models` | Approved | Katalog model OpenRouter |
 | `POST /api/agent/scan-opportunities` | Approved + kuota | Aksi AI (1 run + biaya) |
 | `POST /api/agent/analyze-wallet` | Approved + kuota | Aksi AI (1 run + biaya) |

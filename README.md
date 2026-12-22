@@ -1,6 +1,6 @@
 # King Trade — Terminal Trading Solana
 
-**Versi:** `1.3.0` (Semantic Versioning) — riwayat lengkap ada di [CHANGELOG.md](CHANGELOG.md) dan di modal **Versi & Changelog** dalam aplikasi.
+**Versi:** `1.4.0` (Semantic Versioning) — riwayat lengkap ada di [CHANGELOG.md](CHANGELOG.md) dan di modal **Versi & Changelog** dalam aplikasi.
 
 Aplikasi web terminal trading ekosistem **Solana** dalam **Mode Paper Trading**, dibangun dengan **Bun**, **SvelteKit 3 (Svelte 5 Runes)**, **Tailwind CSS v4**, dan **TradingView Lightweight Charts v5**. Aplikasi **tertutup untuk umum**: seluruh halaman dan API berada di balik login **Firebase Authentication** dan persetujuan **Admin Master** yang datanya tersimpan di **Cloud Firestore**.
 
@@ -21,7 +21,8 @@ Aplikasi web terminal trading ekosistem **Solana** dalam **Mode Paper Trading**,
 - **Grafik Candlestick Real-Time** dengan timeframe `1m`–`1H`, histogram volume, indikator `MA(7/25)`, dan OHLCV readout.
 - **Trade Panel (Market & Limit)** dengan pengaturan slippage, biaya prioritas (`Normal`, `Cepat`, `Turbo`), dan estimasi output.
 - **Order Book & Transaksi Terbaru** dengan klik harga untuk mengisi form Limit Order.
-- **Portofolio Paper Trading** (`10,000 USDC`, `12.5 SOL`, `850 JUP`) tersimpan di `localStorage` lengkap dengan Unrealized/Realized PnL, Order Terbuka, Riwayat, dan tombol `Reset Demo`.
+- **Portofolio Paper Trading** (`10,000 USDC`, `12.5 SOL`, `850 JUP`) lengkap dengan Unrealized/Realized PnL, Order Terbuka, Riwayat, dan tombol `Reset Demo`.
+- **Sinkronisasi Cloud per Pengguna (Cloud Firestore)** — favorit, pair aktif, timeframe, portofolio paper, order/riwayat trading, routing model (termasuk konfigurasi kustom), preset, guardrails, otomasi, whale watchlist, playbook, dan riwayat AI agent tersimpan di Firestore `users/{uid}/appState/{trading|agent}` sehingga tetap sama saat berpindah perangkat. `localStorage` hanya berfungsi sebagai cache offline per-uid; status sinkron & tombol sinkron manual ada di menu akun TopNav.
 - **Modal Dompet Solana** mendukung mode Paper Trading serta deteksi ekstensi Phantom, Solflare, dan Backpack.
 - **AI Trading Room (`/agent`)** — 10 modul agen OpenRouter: pemindai peluang harian, Whale Tracker, analisa wallet, debat Bull/Bear/Chair, guardrails risiko, auto-paper trading, dan introspeksi mingguan dengan Playbook berversi. Setiap aksi AI dihitung terhadap kuota harian pengguna.
 - **Versi & Changelog di Aplikasi** — badge versi di navigasi atas membuka modal riwayat rilis di halaman Terminal maupun AI Agent.
@@ -51,7 +52,7 @@ Jika env Firebase belum lengkap, aplikasi menampilkan layar panduan setup dan **
 
 ## Versi & Changelog di Aplikasi
 
-- **Versi aplikasi** dibaca dari `package.json` (`version`) dan ditampilkan sebagai badge `v1.3.0` di `TopNav` (halaman `/`, `/agent`, `/admin`), pada layar login, dan di footer Panel Admin. Klik badge tersebut untuk membuka modal **Versi & Changelog**.
+- **Versi aplikasi** dibaca dari `package.json` (`version`) dan ditampilkan sebagai badge `v1.4.0` di `TopNav` (halaman `/`, `/agent`, `/admin`), pada layar login, dan di footer Panel Admin. Klik badge tersebut untuk membuka modal **Versi & Changelog**.
 - **Modal Versi & Changelog** tersedia di semua layar (termasuk sebelum login) dan menampilkan versi aktif, tanggal rilis terbaru, ringkasan rilis, serta daftar perubahan per kategori: `Ditambahkan`, `Diubah`, `Usang`, `Dihapus`, `Diperbaiki`, dan `Keamanan`.
 - **Sumber data tunggal:** `src/lib/changelog.json`. File ini dipakai oleh modal aplikasi dan oleh skrip rilis untuk membuat ulang [CHANGELOG.md](CHANGELOG.md).
 - **Setiap perubahan wajib dicatat** di bagian `Unreleased` pada `src/lib/changelog.json`. Saat rilis, `bun run release <patch|minor|major>` memindahkan entri tersebut menjadi versi baru, memperbarui `package.json`, membuat ulang `CHANGELOG.md`, membuat commit `chore(release): rilis vX.Y.Z`, dan annotated tag `vX.Y.Z`.

@@ -1,6 +1,6 @@
 # Product Requirements Document (PRD) — King Trade
 
-**Versi Dokumen:** 1.3  
+**Versi Dokumen:** 1.4  
 **Tanggal:** 23 Desember 2026  
 **Produk:** King Trade — Terminal Trading Solana  
 **Status:** MVP Aktif (Mode Paper Trading)
@@ -56,7 +56,7 @@ Aplikasi dibangun menggunakan **Bun** dan **SvelteKit (Svelte 5)** dengan tampil
 - Pencarian berdasarkan simbol, nama token, atau alamat mint Solana (mencakup seluruh koin di katalog).
 - Filter kategori: `Semua`, `Favorit`, `L1`, `DeFi`, `Meme`, `Oracle`, `Stable`, `Lainnya`.
 - Render bertahap 100 baris dengan tombol **Tampilkan lebih banyak** agar daftar ribuan koin tetap ringan; mini sparkline di sebelah harga dihapus agar nama token tidak terpotong.
-- Fitur **Favorit** (bintang) tersimpan di `localStorage`.
+- Fitur **Favorit** (bintang) tersimpan di **Cloud Firestore per pengguna** (cache lokal per-uid di `localStorage`), sehingga tetap sama di semua perangkat.
 - Flash warna hijau/merah setiap terjadi perubahan tick harga (hanya token relevan: terpilih, dipegang, order terbuka, dan 40 market cap teratas).
 - Drawer responsif pada tampilan mobile.
 
@@ -119,9 +119,9 @@ Aplikasi dibangun menggunakan **Bun** dan **SvelteKit (Svelte 5)** dengan tampil
 ## 5. Persyaratan Non-Fungsional
 
 - **Performa**: Rendering chart lancar tanpa loop reaktif (`rawCandles` non-reaktif + `untrack()`), build produksi cepat dengan Bun.
-- **Reliabilitas**: API server melakukan caching (20 detik untuk harga, 25 detik untuk candle) serta memiliki fallback data deterministik bila endpoint eksternal tidak tersedia atau rate-limited.
-- **Keamanan**: Akses tertutup di balik Firebase Authentication + persetujuan Admin Master; semua endpoint `/api/*` memverifikasi ID token Firebase (JWKS Google) dan status pengguna di server; Firestore hanya diakses server via service account dan `firestore.rules` menolak seluruh akses langsung browser; kredensial server (service account, `OPENROUTER_API_KEY`) tidak pernah diekspos ke klien; Mode Paper Trading aktif secara default; tautan eksternal menggunakan `rel="noopener noreferrer"`; tidak ada penyimpanan private key.
-- **Persistensi**: Saldo, posisi, order terbuka, riwayat, favorit, pair aktif, dan timeframe tersimpan otomatis di `localStorage` (`king-trade-solana-v1`).
+- **Reliabilitas**: API server melakukan caching (60 detik untuk katalog pasar, 25 detik untuk candle, 30 menit untuk katalog model) serta memiliki fallback/cache terakhir bila endpoint eksternal tidak tersedia atau rate-limited.
+- **Keamanan**: Akses tertutup di balik Firebase Authentication + persetujuan Admin Master; semua endpoint `/api/*` memverifikasi ID token Firebase (JWKS Google) dan status pengguna di server; Firestore hanya diakses server via service account dan `firestore.rules` menolak seluruh akses langsung browser; state pengguna hanya dapat diakses pemiliknya melalui token; kredensial server (service account, `OPENROUTER_API_KEY`) tidak pernah diekspos ke klien; Mode Paper Trading aktif secara default; tautan eksternal menggunakan `rel="noopener noreferrer"`; tidak ada penyimpanan private key.
+- **Persistensi**: Seluruh state pengguna (saldo, posisi, order terbuka, riwayat, favorit, pair aktif, timeframe, routing model/preset, guardrails, otomasi, whale watchlist, playbook, debate & review AI) disimpan di **Cloud Firestore** `users/{uid}/appState/{trading|agent}` dan disinkronkan lintas perangkat; `localStorage` per-uid hanya cache offline + antrean perubahan (`dirty`) yang di-push otomatis saat online.
 - **Responsivitas**: Grid 3 kolom penuh pada desktop (`lg+`), dan susunan vertikal + drawer pasar pada tablet/mobile.
 
 ---
@@ -131,7 +131,7 @@ Aplikasi dibangun menggunakan **Bun** dan **SvelteKit (Svelte 5)** dengan tampil
 ### Batasan v1.0
 - Order Book dan Trade Tape menggunakan data simulasi yang disinkronkan ke harga live token.
 - Koneksi dompet Phantom/Solflare/Backpack hanya membaca alamat publik; transaksi tetap disimulasikan (paper trading).
-- Token list masih dikurasi secara statis (9 pair populer).
+- Katalog pasar memakai daftar **verified Jupiter Token API v2** (±1.500+ koin kripto unik berharga; token saham/RWA tokenized & token tanpa harga dikecualikan).
 
 ### Roadmap v2.0 (Rencana Lanjutan)
 - **Integrasi Jupiter Quote & Swap API** untuk estimasi rute likuiditas on-chain asli.

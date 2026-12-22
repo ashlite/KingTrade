@@ -6,6 +6,21 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ## [Unreleased]
 
+Rilis v1.4.0: sinkronisasi state trading & AI agent ke Cloud Firestore per pengguna.
+
+### Ditambahkan
+
+- Sinkronisasi cloud per pengguna: favorit, pair aktif, timeframe, portofolio paper, order & riwayat trading, routing model/preset/kustom, guardrails, otomasi, whale watchlist, playbook, debate, dan review mingguan disimpan di Cloud Firestore users/{uid}/appState/{trading|agent} melalui endpoint /api/state/[section], sehingga pengaturan tetap sama saat berpindah perangkat.
+- Indikator status sinkron cloud dan tombol sinkron manual di menu akun TopNav (Menyimpan ke cloud / Tersinkron ke cloud / gagal sinkron dengan data tetap aman di lokal).
+
+### Diubah
+
+- localStorage kini menjadi cache offline per-uid (king-trade-solana-v1:{uid}, king-trade-agent-v1:{uid}, king-trade-sync-meta-v1:{uid}); data lama dimigrasikan sekali ke akun yang login dan di-seed ke cloud. Perubahan lokal di-push otomatis (debounce 600 ms) dan state cloud ditarik saat fokus, online, atau polling 60 detik.
+
+### Keamanan
+
+- Endpoint /api/state/[section] memakai UID dari ID token Firebase sehingga pengguna hanya dapat membaca/menulis state miliknya; penyimpanan hanya lewat server (service account) dengan validasi section dan batas ukuran 800 KB, sementara firestore.rules tetap menolak seluruh akses klien.
+
 ## [1.3.0] - 2026-12-23
 
 Rilis v1.3.0: daftar lengkap koin Solana dari Jupiter API, urut market cap, dan penghapusan mini sparkline.

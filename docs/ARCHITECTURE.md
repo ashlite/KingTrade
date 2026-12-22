@@ -15,7 +15,7 @@ Dokumen ini menjelaskan struktur teknis, alur data, API internal, manajemen stat
 | **Grafik** | `lightweight-charts` v5 | Chart candlestick, volume histogram, overlay MA(7/25), crosshair OHLCV. |
 | **Autentikasi (client)** | `firebase` (Firebase Web SDK — Auth) | Login email/kata sandi, Google, reset kata sandi, persistensi sesi, dan pengambilan ID token di browser. |
 | **Verifikasi token (server)** | `jose` + JWKS publik Google | Verifikasi ID token Firebase Auth di server tanpa `firebase-admin`. |
-| **Database pengguna** | Cloud Firestore (REST API + service account) | Menyimpan `meta/bootstrap` (Admin Master) dan `users/{uid}` (status approval, limit, pemakaian AI harian). |
+| **Database pengguna** | Cloud Firestore (REST API + service account) | Menyimpan `meta/bootstrap` (Admin Master), `users/{uid}` (profil, approval, limit, pemakaian AI), dan `users/{uid}/appState/{trading\|agent}` (state trading & AI agent untuk sinkronisasi lintas perangkat). |
 | **Ikon** | `@lucide/svelte` | Ikon UI terminal. |
 | **Bahasa** | TypeScript 6 (`strict: true`) | Type-safety penuh dan pemeriksaan dengan `svelte-check`. |
 
@@ -54,6 +54,7 @@ d:\WEB\King Trade\
 │   │       ├── health/+server.ts   # Healthcheck publik (Docker)
 │   │       ├── auth/               # config, session (bootstrap), me (polling profil)
 │   │       ├── admin/users/        # GET daftar pengguna, PATCH [uid] status & limit
+│   │       ├── state/[section]/    # GET/PUT state trading/agent pengguna di Firestore
 │   │       ├── markets/+server.ts  # Katalog koin Solana (Jupiter Token API v2, cache 60s)
 │   │       ├── prices/+server.ts   # Legacy: proxy harga CoinGecko 9 token fallback (cache 20s)
 │   │       ├── candles/+server.ts  # Proxy kline Binance legacy / candle simulasi token lain
@@ -62,7 +63,8 @@ d:\WEB\King Trade\
 │       ├── types.ts                # Definisi tipe TypeScript domain trading
 │       ├── tokens.ts               # 9 token legacy (fallback + metadata Binance/CoinGecko)
 │       ├── market.ts               # Formatter angka, SMA, order book & candle generator
-│       ├── store.svelte.ts         # State engine reaktif (Svelte 5 runes + localStorage)
+│       ├── store.svelte.ts         # State engine reaktif (Svelte 5 runes + cloud sync + cache lokal)
+│       ├── cloudState.svelte.ts    # CloudStateSync: anti-debounce push, pull remote, status sinkron
 │       ├── api.ts                  # apiFetch (Bearer ID token) + readApiError
 │       ├── auth.svelte.ts          # AuthStore: sesi Firebase, status approval, aksi login
 │       ├── auth/types.ts           # Tipe UserProfile, limit, usage, AuthContext, todayWib
@@ -74,6 +76,7 @@ d:\WEB\King Trade\
 │       ├── server/
 │       │   ├── openrouter.ts       # Klien OpenRouter + katalog model + hasOpenRouterKey
 │       │   ├── markets.ts          # Katalog koin Solana dari Jupiter Token API v2 (cache 60s)
+│       │   ├── state.ts            # Baca/tulis state pengguna di Firestore (maks. 800 KB)
 │       │   ├── firebase.ts         # Verifikasi ID token (jose) + Firestore REST (service account)
 │       │   └── auth.ts             # Bootstrap Admin Master, approval, kuota AI, admin user ops
 │       └── components/
@@ -110,13 +113,15 @@ flowchart LR
     HK --> AG["/api/agent/*\n(cek kuota AI harian)"]
     JP["Jupiter Token API v2"] --> M
     BN["Binance Klines API"] --> C
-    M --> S["TradingStore (store.svelte.ts)"]
-    S <--> LS["localStorage (king-trade-solana-v1)"]
+    M --> S["TradingStore + AgentStore (store.svelte.ts)"]
+    S <--> LS["localStorage cache per-uid\n(king-trade-*-v1:{uid})"]
+    S <--> SY["CloudStateSync\n/api/state/{trading,agent}"]
+    SY --> FS["Cloud Firestore\n(meta/bootstrap, users/{uid},\nappState/{trading,agent})"]
     S --> UI["Komponen UI (TopNav, TokenList, TradePanel, PortfolioDock)"]
     C --> CH["TradingChart (rawCandles + lightweight-charts)"]
     S -- "micro-tick 2s (untrack)" --> CH
     S --> OB["OrderBookAndTrades"]
-    HK -. "profil, status, limit, usage" .-> FS["Cloud Firestore\n(meta/bootstrap, users/{uid})"]
+    HK -. "profil, status, limit, usage" .-> FS
     FS -. "REST + service account" .-> HK
 ```
 
@@ -159,7 +164,12 @@ flowchart LR
   - `executeMarketOrder()`: menghitung slippage simulasi, biaya router (`0.1%`), biaya prioritas dalam SOL→USDC, memperbarui saldo & `avgEntry`, lalu mencatat ke `trades`.
   - `placeLimitOrder()`: mengunci dana (USDC untuk beli / token untuk jual) dan menambahkan order ke `openOrders`.
   - `checkLimitOrders()`: dipanggil tiap sinkronisasi/tick dan otomatis mengeksekusi order ketika harga melewati `triggerPrice`.
-- **Persistensi:** Disimpan ke `localStorage` dengan kunci `king-trade-solana-v1` (riwayat dibatasi 100 entri terbaru).
+- **Persistensi & Sinkronisasi Cloud:**
+  - `CloudStateSync` (`src/lib/cloudState.svelte.ts`) menyinkronkan state per pengguna ke `GET/PUT /api/state/trading` dan `GET/PUT /api/state/agent` (Firestore `users/{uid}/appState/{section}`).
+  - Cache lokal per-uid: `king-trade-solana-v1:{uid}`, `king-trade-agent-v1:{uid}`, `king-trade-sync-meta-v1:{uid}` (berisi `updatedAt` & `dirty`). Kunci global versi lama dimigrasikan sekali lalu dihapus.
+  - Sinkron awal: jika cloud ada dan lokal tidak `dirty`/lebih baru → state cloud diterapkan; jika cloud kosong atau lokal `dirty`/lebih baru → state lokal di-push. Perubahan lokal di-debounce **600 ms** lalu di-PUT; perubahan dari perangkat lain ditarik saat fokus, online, atau polling **60 detik**. Kegagalan push mempertahankan flag `dirty` dan retry otomatis 15 detik.
+  - Status sinkron (`cloudSyncInfo`: syncing/saving/synced/error + `lastSyncedAt`) ditampilkan di menu akun TopNav beserta tombol sinkron manual.
+  - Riwayat trading dibatasi 100 entri, debate 40, playbook 20, review mingguan 12; ukuran state per section dibatasi 800 KB di server.
 
 ---
 
@@ -222,11 +232,18 @@ Aplikasi akan tersedia di `http://<SERVER_IP>:3000` (atau dibalik reverse proxy 
 
 ---
 
-## 8. Persistensi Data: Firestore untuk Pengguna, localStorage untuk State Trading
+## 8. Persistensi Data: Cloud Firestore (Sumber Utama) + Cache localStorage per-UID
 
-- **Cloud Firestore (server-side via service account):** menyimpan dokumen `meta/bootstrap` (Admin Master pertama) dan koleksi `users/{uid}` (identitas, role, status approval, limit kuota AI, pemakaian AI harian, waktu login/persetujuan). Hanya diakses dari server melalui Firestore REST API; `firestore.rules` menolak seluruh akses langsung dari browser.
-- **`localStorage` (per browser):** state simulasi trading (`king-trade-solana-v1`) dan konfigurasi/playbook agen (`king-trade-agent-v1`) masih tersimpan lokal di browser agar aplikasi tetap ringan dan mode Paper Trading langsung dapat dipakai setelah login.
-- **Rencana lanjutan (opsional):** sinkronisasi portofolio, riwayat trade, dan playbook per pengguna ke koleksi Firestore `users/{uid}/...` bila diperlukan akses lintas perangkat.
+- **Cloud Firestore (server-side via service account):** sumber data utama lintas perangkat.
+  - `meta/bootstrap` (Admin Master pertama).
+  - `users/{uid}` (identitas, role, status approval, limit kuota AI, pemakaian AI harian, waktu login/persetujuan).
+  - `users/{uid}/appState/trading` & `users/{uid}/appState/agent`: field `json` (state terserialisasi), `updatedAt` (server ms), `schemaVersion`. Hanya diakses server via REST API; `firestore.rules` menolak seluruh akses langsung browser.
+- **Endpoint `/api/state/[section]`:** `GET` mengembalikan `{ section, exists, data, updatedAt }`; `PUT` menerima `{ data: object }`, menyimpan JSON (maks. 800 KB) dan mengembalikan `{ ok, section, updatedAt }`. UID diambil dari `locals.auth` (Bearer ID token) sehingga setiap pengguna hanya bisa mengakses state miliknya; section divalidasi hanya `trading` atau `agent`.
+- **State yang disinkronkan:**
+  - `trading`: saldo USDC, holdings, open orders, riwayat trade, favorit, pair aktif, timeframe.
+  - `agent`: routing model/preset/kustom, automation, guardrails, whale watchlist, whale signals, opportunities, debate runs, playbook & versi aktif, weekly reviews.
+- **`localStorage` (cache offline per-uid):** `king-trade-solana-v1:{uid}`, `king-trade-agent-v1:{uid}`, `king-trade-sync-meta-v1:{uid}`. Data lama (`king-trade-solana-v1` / `king-trade-agent-v1` tanpa uid) dimigrasikan sekali saat login pertama lalu dihapus dari kunci global, dan otomatis di-seed ke Firestore bila cloud masih kosong.
+- **Resolusi konflik:** last-write-wins terkontrol — perubahan lokal menandai `dirty=true` dan di-push setelah debounce; saat load, state lokal `dirty`/lebih baru menang dan di-push, selain itu state cloud diterapkan. Perubahan lain ditarik saat fokus/online/polling 60 detik.
 
 ---
 
@@ -236,7 +253,7 @@ Checklist sebelum merilis perubahan baru:
 1. Jalankan `bun run check` — pastikan `0 errors` dan `0 warnings`.
 2. Jalankan `bun run build` — pastikan SSR, client bundle, dan `@sveltejs/adapter-bun` selesai tanpa error.
 3. Buka aplikasi di browser dan verifikasi:
-   - Tanpa login: `/api/markets`, `/api/prices`, `/api/candles` & `/api/agent/models` mengembalikan `401 UNAUTHENTICATED`; `/api/health` & `/api/auth/config` mengembalikan `200`.
+   - Tanpa login: `/api/markets`, `/api/prices`, `/api/candles`, `/api/agent/models`, & `/api/state/trading` mengembalikan `401 UNAUTHENTICATED`; `/api/health` & `/api/auth/config` mengembalikan `200`.
    - Jika env Firebase belum lengkap: tampil layar panduan setup, bukan konten aplikasi.
    - Login pengguna pertama → otomatis menjadi Admin Master dan dapat membuka `/admin`; pengguna kedua → layar menunggu persetujuan; setelah disetujui → aplikasi terbuka.
    - Badge kuota AI di menu akun & `/agent` bertambah setelah aksi AI; limit yang habis menghasilkan toast `429` (`AI_RUN_LIMIT` / `AI_COST_LIMIT`).
@@ -245,6 +262,7 @@ Checklist sebelum merilis perubahan baru:
    - Tidak ada error di console browser.
    - Pergantian pair dan timeframe memperbarui grafik candlestick dengan harga yang selaras.
    - Eksekusi Market Buy/Sell, pemasangan & pembatalan Limit Order, serta `Reset Demo` berfungsi benar dan tersimpan setelah refresh halaman.
+   - Ubah favorit/model/preset/guardrails → status di menu akun berubah menjadi *Menyimpan ke cloud...* lalu *Tersinkron ke cloud*; buka akun yang sama di browser/device lain (localStorage kosong) → pengaturan dan portofolio yang sama muncul. Cek riwayat per-uid di `localStorage` dan dokumen `users/{uid}/appState/{trading|agent}` di Firestore.
    - Badge versi di `TopNav` serta layar login membuka modal **Versi & Changelog** dan menampilkan rilis terbaru.
 4. Pastikan `[Unreleased]` di `src/lib/changelog.json` sudah mencatat perubahan, lalu jalankan `bun run release patch|minor|major` dan `git push origin main --follow-tags` (lihat [GIT_WORKFLOW.md](GIT_WORKFLOW.md)).
 
@@ -281,7 +299,7 @@ Aplikasi tertutup untuk umum: hanya pengguna Firebase yang **login** dan berstat
 
 - `src/lib/server/firebase.ts` mengakses Firestore lewat REST API (`https://firestore.googleapis.com/v1/projects/{projectId}/databases/(default)/documents`) memakai OAuth2 JWT service account (`jose` `SignJWT` + `importPKCS8`), dengan encoder/decoder nilai Firestore (`stringValue`, `integerValue`, `doubleValue`, `mapValue`, dll.).
 - Kredensial service account dibaca dari `FIREBASE_SERVICE_ACCOUNT_JSON`, `FIREBASE_SERVICE_ACCOUNT_BASE64`, atau `FIREBASE_PROJECT_ID` + `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY`.
-- Koleksi: `meta/bootstrap` (`adminUid`, `adminEmail`, `initializedAt`) dan `users/{uid}` (`role`, `isMaster`, `status`, `limits`, `usage`, timestamp). `firestore.rules` melarang seluruh baca/tulis klien.
+- Koleksi: `meta/bootstrap` (`adminUid`, `adminEmail`, `initializedAt`), `users/{uid}` (`role`, `isMaster`, `status`, `limits`, `usage`, timestamp), dan `users/{uid}/appState/{trading|agent}` (`json`, `updatedAt`, `schemaVersion`). `firestore.rules` melarang seluruh baca/tulis klien.
 - Bila env belum lengkap/valid, server merespons `503` dengan kode `AUTH_NOT_CONFIGURED`/`FIREBASE_CONFIG_INVALID` dan UI menampilkan daftar env yang kurang.
 
 ### 11.3 Limit Kuota AI Harian
@@ -301,6 +319,8 @@ Aplikasi tertutup untuk umum: hanya pengguna Firebase yang **login** dan berstat
 | `GET /api/auth/me` | ID token valid | Profil terbaru untuk polling status, limit, dan pemakaian |
 | `GET /api/admin/users` | Approved + `role: admin` | Daftar semua pengguna + statistik (`total`, `pending`, `approved`, `suspended`, `aiRunsToday`, `aiCostUsdToday`) |
 | `PATCH /api/admin/users/[uid]` | Approved + `role: admin` | Ubah `status` (`approved`/`suspended`) dan/atau `limits`; menolak perubahan Admin Master (`403 MASTER_PROTECTED`) |
+| `GET /api/state/[section]` | Approved (pemilik) | Baca state `trading`/`agent` milik pengguna dari Firestore (`{ section, exists, data, updatedAt }`) |
+| `PUT /api/state/[section]` | Approved (pemilik) | Simpan state `trading`/`agent` milik pengguna (`{ data: object }`, maks. 800 KB) dan kembalikan `{ ok, section, updatedAt }` |
 
 ### 11.5 Keamanan & Batasan
 
