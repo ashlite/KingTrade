@@ -280,7 +280,7 @@ class TradingStore {
 			}
 			this.feedStatus = data.source === 'live' ? 'live' : 'simulated';
 			this.lastSyncAt = data.fetchedAt ?? data.timestamp ?? Date.now();
-			this.checkLimitOrders();
+			// Order limit paper dieksekusi scheduler/cron server (tanpa browser), hasilnya ditarik via CloudStateSync.
 		} catch {
 			this.feedStatus = 'simulated';
 		} finally {
@@ -309,98 +309,6 @@ class TradingStore {
 			token.lastDirection = nextPrice > token.prevPrice ? 'up' : nextPrice < token.prevPrice ? 'down' : 'flat';
 			if (nextPrice > token.high24h) token.high24h = nextPrice;
 			if (nextPrice < token.low24h) token.low24h = nextPrice;
-		}
-
-		this.checkLimitOrders();
-	}
-
-	private checkLimitOrders() {
-		if (this.openOrders.length === 0) return;
-		const remaining: OpenOrder[] = [];
-		let changed = false;
-
-		for (const order of this.openOrders) {
-			const token = this.tokens.find((t) => t.symbol === order.symbol);
-			if (!token) {
-				remaining.push(order);
-				continue;
-			}
-			const hit =
-				(order.side === 'buy' && token.price <= order.triggerPrice) ||
-				(order.side === 'sell' && token.price >= order.triggerPrice);
-
-			if (hit) {
-				changed = true;
-				this.fillLimitOrder(order, token);
-			} else {
-				remaining.push(order);
-			}
-		}
-
-		if (changed) {
-			this.openOrders = remaining;
-			this.saveToStorage();
-		}
-	}
-
-	private fillLimitOrder(order: OpenOrder, token: SolanaToken) {
-		const execPrice = order.triggerPrice;
-		const grossUsdc = order.tokenAmount * execPrice;
-		const feeUsdc = grossUsdc * SWAP_FEE_RATE;
-
-		if (order.side === 'buy') {
-			const netTokens = Math.max(0, (order.usdcValue - feeUsdc) / execPrice);
-			const existing = this.holdings[order.symbol];
-			if (existing && existing.amount > 0) {
-				const totalCost = existing.amount * existing.avgEntry + order.usdcValue;
-				const totalQty = existing.amount + netTokens;
-				this.holdings[order.symbol] = {
-					symbol: order.symbol,
-					amount: totalQty,
-					avgEntry: totalCost / totalQty
-				};
-			} else {
-				this.holdings[order.symbol] = {
-					symbol: order.symbol,
-					amount: netTokens,
-					avgEntry: execPrice
-				};
-			}
-			this.recordTrade({
-				symbol: order.symbol,
-				side: 'buy',
-				orderType: 'limit',
-				price: execPrice,
-				tokenAmount: netTokens,
-				usdcValue: order.usdcValue,
-				feeUsdc
-			});
-			this.addToast(
-				'success',
-				`Limit Beli ${order.symbol} Terisi`,
-				`${formatQty(netTokens)} ${order.symbol} @ ${formatPrice(execPrice)}`
-			);
-		} else {
-			const proceeds = grossUsdc - feeUsdc;
-			this.usdcBalance += proceeds;
-			const existing = this.holdings[order.symbol];
-			const avgEntry = existing?.avgEntry ?? execPrice;
-			const realizedPnl = proceeds - order.tokenAmount * avgEntry;
-			this.recordTrade({
-				symbol: order.symbol,
-				side: 'sell',
-				orderType: 'limit',
-				price: execPrice,
-				tokenAmount: order.tokenAmount,
-				usdcValue: proceeds,
-				feeUsdc,
-				realizedPnl
-			});
-			this.addToast(
-				'success',
-				`Limit Jual ${order.symbol} Terisi`,
-				`${formatUsdc(proceeds)} @ ${formatPrice(execPrice)}`
-			);
 		}
 	}
 

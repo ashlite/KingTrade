@@ -25,6 +25,7 @@ Aplikasi web terminal trading ekosistem **Solana** dalam **Mode Paper Trading**,
 - **Sinkronisasi Cloud per Pengguna (Cloud Firestore)** — favorit, pair aktif, timeframe, portofolio paper, order/riwayat trading, routing model (termasuk konfigurasi kustom), preset, guardrails, otomasi, whale watchlist, playbook, dan riwayat AI agent tersimpan di Firestore `users/{uid}/appState/{trading|agent}` sehingga tetap sama saat berpindah perangkat. `localStorage` hanya berfungsi sebagai cache offline per-uid; status sinkron & tombol sinkron manual ada di menu akun TopNav.
 - **Modal Dompet Solana** mendukung mode Paper Trading serta deteksi ekstensi Phantom, Solflare, dan Backpack.
 - **AI Trading Room (`/agent`)** - 10 modul agen OpenRouter: pemindai peluang berkala saat Auto-Trader aktif (intensitas dapat diatur), Whale Scrapper yang mencari & memperbarui posisi 100 wallet top setiap 3 hari beserta webhook notifikasi trading wallet (Helius), analisa wallet, debat Bull/Bear/Chair, guardrails risiko, auto-paper trading, dan introspeksi mingguan dengan Playbook berversi. Setiap aksi AI dihitung terhadap kuota harian pengguna.
+- **Otomasi Server (Cron)** — seluruh operasi otomatis (discovery & auto-debate/auto-paper, Whale Scrapper, pemrosesan sinyal webhook whale, order limit paper, review mingguan) dijalankan **di server** oleh scheduler internal ala cron (aktif default) dan/atau endpoint `GET/POST /api/cron/automation` ber-secret (`CRON_SECRET`), sehingga tetap berjalan tanpa membuka webapp di browser. State hasil otomasi disimpan ke Firestore dan ditarik UI lewat sinkronisasi cloud.
 - **Versi & Changelog di Aplikasi** — badge versi di navigasi atas membuka modal riwayat rilis di halaman Terminal maupun AI Agent.
 
 ## Autentikasi Firebase & Kontrol Akses
@@ -48,6 +49,9 @@ Salin `.env.example` → `.env` lalu isi:
 | `OPENROUTER_API_KEY`, `OPENROUTER_SITE_URL`, `OPENROUTER_APP_NAME` | Opsional | Inferensi LLM live di AI Trading Room (tanpa ini → mode simulasi deterministik). |
 | `SOLANA_RPC_URL` | Opsional | URL RPC Solana lengkap untuk data on-chain live analisa wallet. |
 | `HELIUS_API_KEY`, `WHALE_WEBHOOK_SECRET`, `PUBLIC_APP_URL` | Opsional | Integrasi Whale Scrapper: mendaftarkan/memperbarui webhook Helius untuk 100 wallet top ke `PUBLIC_APP_URL/api/webhooks/whale` dan memverifikasi secret notifikasi trading wallet. Tanpa ini Whale Scrapper tetap berjalan dalam mode simulasi tanpa webhook. |
+| `CRON_SECRET` | Rahasia server (opsional) | Secret untuk memicu cron eksternal `GET/POST /api/cron/automation` (`Authorization: Bearer <secret>`, `x-cron-secret`, atau `?secret=`). Scheduler internal tetap berjalan tanpa ini. |
+| `AUTOMATION_SCHEDULER_ENABLED` | Opsional | Default `true`. Set `false` bila ingin mematikan scheduler internal dan hanya mengandalkan cron eksternal. |
+| `AUTOMATION_TICK_SECONDS` | Opsional | Interval tick scheduler internal dalam detik (10–3600, default `60`). |
 
 Jika env Firebase belum lengkap, aplikasi menampilkan layar panduan setup dan **tidak membuka akses data**. Panduan langkah demi langkah (membuat project, mengaktifkan provider, Firestore rules, service account, membuat `.env` satu baris/base64, troubleshooting) ada di **[docs/AUTH_FIREBASE.md](docs/AUTH_FIREBASE.md)**.
 
@@ -129,14 +133,48 @@ bun run build
 bun run preview
 ```
 
-Docker (healthcheck memakai endpoint publik `/api/health`):
+## Otomasi Server (Cron Job)
+
+Aplikasi ini tidak perlu dibuka di browser agar otomasi berjalan. Saat proses server start, hook `init` (`src/hooks.server.ts`) menyalakan scheduler internal yang mengecek state pengguna approved setiap `AUTOMATION_TICK_SECONDS` (default 60 detik):
+
+- **Auto-Discovery & Auto-Debate/Auto-Paper** saat Auto-Trader ON dan `dailyScanEnabled` (slot posisi, kuota AI, budget LLM, dan guardrails tetap ditegakkan).
+- **Whale Scrapper** otomatis tiap 3 hari + sinkronisasi webhook Helius.
+- **Inbox webhook whale** diproses server: analisa `smart_money`, lalu opsional debat/auto-paper bila `autoTradeWhaleSignals` aktif.
+- **Order limit paper** dicek dan diisi otomatis saat harga menyentuh trigger.
+- **Introspeksi mingguan** sesuai hari/jam WIB di Agent Settings (mode `review-and-approve` atau `auto-apply-bounded`).
+
+State hasil otomasi ditulis ke Firestore (`users/{uid}/appState/{agent,trading}`), dan kuota/biaya AI tetap dicatat ke profil pengguna. Karena aplikasi tertutup, scheduler hanya memeriksa akun berstatus `approved`.
+
+### Cron Eksternal (opsional)
+
+Jika ingin memakai cron job eksternal (crontab host, Coolify Scheduled Task, atau container cron), isi `CRON_SECRET` di `.env` lalu panggil:
 
 ```bash
-cp .env.example .env   # isi env Firebase & opsional OpenRouter
+# tiap menit — jalankan semua pengguna approved
+* * * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" \
+  https://domain-anda.example/api/cron/automation >> /var/log/king-trade-cron.log 2>&1
+```
+
+> Endpoint menerima `GET` maupun `POST`. Jika memakai `POST` dari klien yang mengirim body form, sertakan header `Content-Type: application/json` (mis. `curl -X POST -H "Content-Type: application/json" -d '{}' ...`) agar tidak ditolak proteksi CSRF SvelteKit; contoh `GET` di atas tidak terpengaruh.
+
+Target satu akun: tambahkan `?uid=<firebase-uid>`. Bila memakai cron eksternal saja, set `AUTOMATION_SCHEDULER_ENABLED=false` agar tidak ada dua pemicu (meski scheduler internal & endpoint sudah saling mengunci dengan single-flight per proses).
+
+Alternatif di host yang menjalankan Bun langsung (tanpa HTTP):
+
+```cron
+* * * * * cd "/path/ke/king-trade" && /usr/local/bin/bun run automation:tick >> /var/log/king-trade-automation.log 2>&1
+```
+
+Di Docker (`docker compose up -d --build`), scheduler internal sudah aktif otomatis di dalam container `king-trade`; tidak perlu cron tambahan.
+
+### Docker (healthcheck memakai endpoint publik `/api/health`)
+
+```bash
+cp .env.example .env   # isi env Firebase & opsional OpenRouter / CRON_SECRET
 docker compose up -d --build
 docker compose logs -f king-trade
 ```
 
-`docker-compose.yml` sudah mendeklarasikan seluruh variabel dari `.env.example` (`HOST`, `PORT`, `PUBLIC_FIREBASE_*`, kredensial service account Firebase, OpenRouter, dan Solana) dengan nilai default. Cukup isi `.env` lalu jalankan/restart container — tidak perlu mengubah `docker-compose.yml`.
+`docker-compose.yml` sudah mendeklarasikan seluruh variabel dari `.env.example` (`HOST`, `PORT`, `PUBLIC_FIREBASE_*`, kredensial service account Firebase, OpenRouter, Solana, serta `CRON_SECRET`, `AUTOMATION_SCHEDULER_ENABLED`, `AUTOMATION_TICK_SECONDS`) dengan nilai default. Cukup isi `.env` lalu jalankan/restart container — tidak perlu mengubah `docker-compose.yml`.
 
 > **Pengguna pertama yang mendaftar otomatis menjadi Admin Master.** Segera daftarkan akun admin Anda setelah deployment pertama sebelum membagikan URL aplikasi. Semua transaksi berjalan aman dalam **Mode Paper Trading** tanpa menarik dana asli.

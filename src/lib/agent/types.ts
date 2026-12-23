@@ -241,6 +241,15 @@ export interface ParameterProposal {
 	reason: string;
 }
 
+/** Status eksekusi otomasi yang dijalankan scheduler/cron di server. */
+export interface ServerAutomationState {
+	lastRunAt?: number | null;
+	lastAction?: string | null;
+	lastError?: string | null;
+	lastScrapeAttemptAt?: number | null;
+	lastWeeklyAttemptAt?: number | null;
+}
+
 export interface WeeklyReviewReport {
 	reviewId: string;
 	createdAt: number;

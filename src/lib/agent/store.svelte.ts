@@ -26,6 +26,7 @@ import type {
 	OpportunityCandidate,
 	PlaybookVersion,
 	RoutingPreset,
+	ServerAutomationState,
 	WalletAnalysisReport,
 	WeeklyReviewReport,
 	WhaleScraperState,
@@ -55,7 +56,12 @@ interface PersistedAgentState {
 	weeklyReviews: WeeklyReviewReport[];
 	lastDiscoveryAt?: number | null;
 	lastDiscoverySummary?: string | null;
+	nextDiscoveryAt?: number | null;
+	discoveryPausedUntil?: number | null;
+	lastWeeklyReviewAt?: number | null;
+	nextWeeklyReviewAt?: number | null;
 	scraperState?: WhaleScraperState;
+	serverAutomation?: ServerAutomationState;
 }
 
 function todayWibDate(now: number = Date.now()): string {
@@ -100,10 +106,12 @@ class AgentStore {
 	nowMs = $state(Date.now());
 	discoveryPausedUntil = $state<number | null>(null);
 	autoCycleActive = $state(false);
+	lastWeeklyReviewAt = $state<number | null>(null);
+	nextWeeklyReviewAt = $state<number | null>(null);
+	serverAutomation = $state<ServerAutomationState>({});
 
 	scraperState = $state<WhaleScraperState>({ ...DEFAULT_WHALE_SCRAPER_STATE });
 	scraperRunning = $state(false);
-	webhookPolling = $state(false);
 	analyzingSignalId = $state<string | null>(null);
 
 	scanning = $state(false);
@@ -114,8 +122,6 @@ class AgentStore {
 	private hydrated = false;
 	private readyForScheduling = false;
 	private schedulerTimer: ReturnType<typeof setInterval> | null = null;
-	private lastInboxPollAt = 0;
-	private lastScrapeAttemptAt = 0;
 	private cloudSync: CloudStateSync | null = null;
 	private uid = 'local';
 
@@ -237,10 +243,11 @@ class AgentStore {
 		this.readyForScheduling = true;
 		this.ensureSchedulers();
 		void this.fetchWhaleScraperStatus();
-		void this.pollWhaleWebhookInbox();
+		// Sinyal whale, discovery, Whale Scrapper, dan review mingguan diproses scheduler server.
+		// Klien hanya menyegarkan jam untuk hitung mundur UI; state otomasi ditarik oleh CloudStateSync.
 	}
 
-	/** Memastikan scheduler auto-discovery, Whale Scrapper, dan polling webhook berjalan. */
+	/** Memastikan jam UI untuk hitung mundur berjalan (bukan scheduler otomasi; otomasi ada di server). */
 	ensureSchedulers(): void {
 		if (!this.hydrated || !this.readyForScheduling || typeof window === 'undefined') return;
 		if (this.schedulerTimer) return;
@@ -248,7 +255,7 @@ class AgentStore {
 		this.onSchedulerTick();
 	}
 
-	/** Menghentikan scheduler sementara (mis. saat pengguna keluar). */
+	/** Menghentikan jam UI sementara (mis. saat pengguna keluar). */
 	stopSchedulers(): void {
 		if (this.schedulerTimer) clearInterval(this.schedulerTimer);
 		this.schedulerTimer = null;
@@ -256,15 +263,6 @@ class AgentStore {
 
 	private onSchedulerTick(): void {
 		this.nowMs = Date.now();
-		if (authStore.status !== 'approved') return;
-		this.tickAutoDiscovery();
-		this.tickWhaleScraper();
-		const shouldPollInbox =
-			this.scraperState.webhookAvailable || this.scraperState.webhookRegistered;
-		if (shouldPollInbox && this.nowMs - this.lastInboxPollAt >= 20_000) {
-			this.lastInboxPollAt = this.nowMs;
-			void this.pollWhaleWebhookInbox();
-		}
 	}
 
 	private quotaBlockedReason(): string | null {
@@ -302,46 +300,6 @@ class AgentStore {
 		return null;
 	}
 
-	private tickAutoDiscovery(): void {
-		if (!this.autoTraderEnabled || !this.automation.dailyScanEnabled) {
-			this.nextDiscoveryAt = null;
-			return;
-		}
-		if (this.discoveryPausedUntil && this.nowMs >= this.discoveryPausedUntil) {
-			this.discoveryPausedUntil = null;
-		}
-		if (this.nextDiscoveryAt === null) {
-			this.nextDiscoveryAt = this.lastDiscoveryAt
-				? this.lastDiscoveryAt + this.discoveryIntervalMs
-				: this.nowMs;
-		}
-		if (this.discoveryPausedUntil && this.nowMs < this.discoveryPausedUntil) return;
-		if (this.autoCycleActive || this.scanning || this.debating) return;
-		if (this.getAutoDiscoveryBlockReason()) return;
-		if (this.nowMs >= this.nextDiscoveryAt) {
-			void this.runAutoDiscoveryCycle();
-		}
-	}
-
-	private async runAutoDiscoveryCycle(): Promise<void> {
-		if (this.autoCycleActive) return;
-		this.autoCycleActive = true;
-		try {
-			await this.runOpportunityScan({ auto: true });
-		} finally {
-			this.autoCycleActive = false;
-			const now = Date.now();
-			if (!this.autoTraderEnabled || !this.automation.dailyScanEnabled) {
-				this.nextDiscoveryAt = null;
-			} else if (this.discoveryPausedUntil && this.discoveryPausedUntil > now) {
-				this.nextDiscoveryAt = this.discoveryPausedUntil;
-			} else {
-				this.nextDiscoveryAt = now + this.discoveryIntervalMs;
-			}
-			this.save();
-		}
-	}
-
 	private pauseDiscoveryForQuota(code?: string): void {
 		if (code !== 'AI_RUN_LIMIT' && code !== 'AI_COST_LIMIT') return;
 		const resumeAt = nextWibMidnight();
@@ -349,31 +307,42 @@ class AgentStore {
 		this.nextDiscoveryAt = resumeAt;
 	}
 
-	private tickWhaleScraper(): void {
-		if (!this.automation.whaleScraperEnabled || this.scraperRunning) return;
-		const last = this.scraperState.lastRunAt;
-		if (last !== null && this.nowMs - last < WHALE_SCRAPER_INTERVAL_MS) return;
-		if (this.lastScrapeAttemptAt > 0 && this.nowMs - this.lastScrapeAttemptAt < 5 * 60_000) return;
-		void this.runWhaleScraper();
-	}
-
 	rescheduleDiscovery(): void {
-		if (!this.autoTraderEnabled) return;
-		const interval = this.discoveryIntervalMs;
+		if (!this.autoTraderEnabled || !this.automation.dailyScanEnabled) {
+			this.nextDiscoveryAt = null;
+			return;
+		}
+		const interval = resolveDiscoveryIntervalMinutes(this.automation) * 60_000;
 		const now = Date.now();
 		this.discoveryPausedUntil = null;
 		this.nextDiscoveryAt = this.lastDiscoveryAt ? this.lastDiscoveryAt + interval : now;
-		this.tickAutoDiscovery();
 	}
 
 	applyDiscoverySettings(): void {
 		this.automation.scanIntervalMinutes = resolveDiscoveryIntervalMinutes(this.automation);
-		if (this.automation.discoveryIntensity !== 'custom') {
-			this.automation.scanIntervalMinutes =
-				DISCOVERY_INTERVAL_PRESETS[this.automation.discoveryIntensity];
-		}
-		this.save();
 		this.rescheduleDiscovery();
+		this.save();
+	}
+
+	setWeeklyReviewEnabled(enabled: boolean): void {
+		this.automation.weeklyReviewEnabled = enabled;
+		this.nextWeeklyReviewAt = null;
+		this.save();
+	}
+
+	setWeeklySchedule(patch: { weeklyReviewDay?: string; weeklyReviewHourWib?: number }): void {
+		if (typeof patch.weeklyReviewDay === 'string' && patch.weeklyReviewDay.trim()) {
+			this.automation.weeklyReviewDay = patch.weeklyReviewDay;
+		}
+		if (typeof patch.weeklyReviewHourWib === 'number' && Number.isFinite(patch.weeklyReviewHourWib)) {
+			this.automation.weeklyReviewHourWib = Math.max(
+				0,
+				Math.min(23, Math.round(patch.weeklyReviewHourWib))
+			);
+		}
+		// Server akan menghitung ulang jadwal berikutnya dari lastWeeklyReviewAt/pengaturan baru.
+		this.nextWeeklyReviewAt = null;
+		this.save();
 	}
 
 	setDiscoveryIntensity(intensity: DiscoveryIntensity): void {
@@ -407,7 +376,12 @@ class AgentStore {
 			weeklyReviews: this.weeklyReviews.slice(0, 12),
 			lastDiscoveryAt: this.lastDiscoveryAt,
 			lastDiscoverySummary: this.lastDiscoverySummary,
-			scraperState: this.scraperState
+			nextDiscoveryAt: this.nextDiscoveryAt,
+			discoveryPausedUntil: this.discoveryPausedUntil,
+			lastWeeklyReviewAt: this.lastWeeklyReviewAt,
+			nextWeeklyReviewAt: this.nextWeeklyReviewAt,
+			scraperState: this.scraperState,
+			serverAutomation: this.serverAutomation
 		};
 	}
 
@@ -464,8 +438,23 @@ class AgentStore {
 		if (typeof p.lastDiscoverySummary === 'string' || p.lastDiscoverySummary === null) {
 			this.lastDiscoverySummary = p.lastDiscoverySummary;
 		}
+		if (typeof p.nextDiscoveryAt === 'number' || p.nextDiscoveryAt === null) {
+			this.nextDiscoveryAt = p.nextDiscoveryAt ?? null;
+		}
+		if (typeof p.discoveryPausedUntil === 'number' || p.discoveryPausedUntil === null) {
+			this.discoveryPausedUntil = p.discoveryPausedUntil ?? null;
+		}
+		if (typeof p.lastWeeklyReviewAt === 'number' || p.lastWeeklyReviewAt === null) {
+			this.lastWeeklyReviewAt = p.lastWeeklyReviewAt ?? null;
+		}
+		if (typeof p.nextWeeklyReviewAt === 'number' || p.nextWeeklyReviewAt === null) {
+			this.nextWeeklyReviewAt = p.nextWeeklyReviewAt ?? null;
+		}
 		if (p.scraperState && typeof p.scraperState === 'object') {
 			this.scraperState = { ...DEFAULT_WHALE_SCRAPER_STATE, ...p.scraperState };
+		}
+		if (p.serverAutomation && typeof p.serverAutomation === 'object') {
+			this.serverAutomation = p.serverAutomation;
 		}
 		if (this.whales.length > WHALE_SCRAPER_WALLET_LIMIT) {
 			this.whales = this.whales.slice(0, WHALE_SCRAPER_WALLET_LIMIT);
@@ -544,7 +533,7 @@ class AgentStore {
 	toggleAutoTrader() {
 		this.autoTraderEnabled = !this.autoTraderEnabled;
 		if (this.autoTraderEnabled) {
-			// Saat dinyalakan, langsung jadwalkan discovery pertama agar aktivitas terlihat.
+			// Server (cron) langsung memulai discovery pertama pada tick berikutnya.
 			this.discoveryPausedUntil = null;
 			this.nextDiscoveryAt = Date.now();
 			const blockReason = this.getAutoDiscoveryBlockReason();
@@ -554,12 +543,8 @@ class AgentStore {
 				'Agentic Auto-Trader AKTIF',
 				blockReason
 					? `Discovery otomatis menunggu: ${blockReason}`
-					: `Discovery otomatis dimulai sekarang (intensitas ${this.discoveryIntensityText}, tiap ${this.discoveryIntervalMinutes} menit). Mode aman Paper Trading — guardrails tetap aktif.`
+					: `Discovery otomatis dijadwalkan server (intensitas ${this.discoveryIntensityText}, tiap ${this.discoveryIntervalMinutes} menit). Mode aman Paper Trading — guardrails tetap aktif.`
 			);
-			if (!blockReason) {
-				this.ensureSchedulers();
-				this.tickAutoDiscovery();
-			}
 		} else {
 			this.nextDiscoveryAt = null;
 			this.save();
@@ -969,7 +954,6 @@ class AgentStore {
 	async runWhaleScraper(options: { manual?: boolean } = {}): Promise<boolean> {
 		if (this.scraperRunning) return false;
 		this.scraperRunning = true;
-		this.lastScrapeAttemptAt = Date.now();
 		this.scraperState = {
 			...this.scraperState,
 			lastRunStatus: 'running',
@@ -1062,63 +1046,6 @@ class AgentStore {
 			return false;
 		} finally {
 			this.scraperRunning = false;
-		}
-	}
-
-	async pollWhaleWebhookInbox(): Promise<void> {
-		if (this.webhookPolling || authStore.status !== 'approved') return;
-		this.webhookPolling = true;
-		try {
-			const res = await apiFetch('/api/agent/whale-signals');
-			if (!res.ok) return;
-			const data = (await res.json()) as {
-				signals?: WhaleSignal[];
-				webhook?: { available?: boolean };
-			};
-			if (typeof data.webhook?.available === 'boolean') {
-				this.scraperState.webhookAvailable = data.webhook.available;
-			}
-			const inbox = Array.isArray(data.signals) ? data.signals : [];
-			const incoming = inbox
-				.filter(
-					(sig) =>
-						sig &&
-						typeof sig.id === 'string' &&
-						!this.whaleSignals.some((existing) => existing.id === sig.id)
-				)
-				.slice(0, 10);
-			if (incoming.length === 0) return;
-			this.scraperState.webhookLastEventAt = Math.max(
-				...incoming.map((sig) => Number(sig.timestamp) || Date.now())
-			);
-			this.save();
-			const processedIds: string[] = [];
-			for (const sig of incoming) {
-				if (this.discoveryPausedUntil && this.discoveryPausedUntil > Date.now()) break;
-				await this.ingestWhaleSignal(
-					{ ...sig, source: sig.source ?? 'webhook' },
-					{ announce: true }
-				);
-				processedIds.push(sig.id);
-			}
-			await this.ackWhaleSignals(processedIds);
-		} catch {
-			// Polling inbox bersifat best-effort
-		} finally {
-			this.webhookPolling = false;
-		}
-	}
-
-	private async ackWhaleSignals(ids: string[]): Promise<void> {
-		if (ids.length === 0) return;
-		try {
-			await apiFetch('/api/agent/whale-signals', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ ackIds: ids })
-			});
-		} catch {
-			// Best-effort ack; dedup lokal tetap mencegah sinyal ganda.
 		}
 	}
 
@@ -1297,6 +1224,8 @@ class AgentStore {
 			}
 			const report = (await res.json()) as WeeklyReviewReport;
 			this.weeklyReviews = [report, ...this.weeklyReviews].slice(0, 12);
+			this.lastWeeklyReviewAt = Date.now();
+			this.nextWeeklyReviewAt = null;
 
 			if (this.automation.weeklyApplyMode === 'auto-apply-bounded') {
 				this.approveWeeklyReview(report.reviewId);

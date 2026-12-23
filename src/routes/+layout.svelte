@@ -17,8 +17,8 @@
 		authStore.init();
 	});
 
-	// Store trading & AI agent hidup di root layout agar Auto-Trader, discovery berkala,
-	// Whale Scrapper, dan polling webhook tetap berjalan saat berpindah halaman.
+	// Store trading & AI agent hidup di root layout agar state & sinkronisasi cloud tetap aktif
+	// saat berpindah halaman. Operasi otomasi sendiri berjalan di server (scheduler/cron).
 	$effect(() => {
 		if (authStore.status === 'approved') {
 			untrack(() => {

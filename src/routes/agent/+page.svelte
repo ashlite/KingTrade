@@ -42,6 +42,7 @@
 	let newWhaleAddr = $state('');
 	let newWhaleLabel = $state('');
 	let debateSymbol = $state('SOL');
+	const WEEKDAYS = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 
 	let activeRun = $derived(agentStore.debateRuns[0] ?? null);
 	let activeWhalesCount = $derived(agentStore.whales.filter((wallet) => wallet.active).length);
@@ -351,6 +352,17 @@
 						Kandidat yang lolos <code class="text-purple-300">minOpportunityScore</code> diteruskan ke
 						<code class="text-purple-300">autoDebateScanner</code>. Atur intensitas & interval di tab
 						<strong class="text-slate-200">Model &amp; Guardrails</strong>.
+						<br />
+						<span class="text-slate-500">
+							Otomasi (discovery, Whale Scrapper, webhook whale, order limit, review mingguan) dijalankan
+							<strong class="text-slate-300">scheduler/cron di server</strong> — tetap berjalan walau browser ditutup.
+							{#if agentStore.serverAutomation?.lastRunAt}
+								Terakhir server menjalankan aksi: {formatTimeAgo(agentStore.serverAutomation.lastRunAt)}
+								{#if agentStore.serverAutomation.lastAction}
+									({agentStore.serverAutomation.lastAction})
+								{/if}
+							{/if}
+						</span>
 					</div>
 				</section>
 			</div>
@@ -689,9 +701,7 @@
 							<h3 class="text-[11px] font-bold tracking-wide text-slate-400 uppercase">
 								Sinyal Trading Whale ({agentStore.whaleSignals.length})
 							</h3>
-							{#if agentStore.webhookPolling}
-								<span class="font-mono text-[10px] text-sky-300">Cek webhook...</span>
-							{/if}
+							<span class="font-mono text-[10px] text-slate-500">diproses otomatis oleh server</span>
 						</div>
 						{#if agentStore.whaleSignals.length === 0}
 							<p class="rounded-xl border border-dashed border-slate-800 px-3 py-8 text-center text-[11px] text-slate-500">
@@ -969,6 +979,11 @@
 							<h2 class="text-sm font-bold text-white">Introspeksi Trading 7 Hari (`weekly_retrospective`)</h2>
 							<p class="text-[11px] text-slate-400">
 								Jadwal: {agentStore.automation.weeklyReviewDay}, {agentStore.automation.weeklyReviewHourWib}:00 WIB • Model: <span class="font-mono text-purple-300">{agentStore.moduleConfigs.weekly_retrospective.model}</span>
+								{#if !agentStore.automation.weeklyReviewEnabled}
+									• <span class="text-amber-300">Otomatis nonaktif</span>
+								{:else if agentStore.nextWeeklyReviewAt}
+									• Berikutnya {formatCountdown(agentStore.nextWeeklyReviewAt)}
+								{/if}
 							</p>
 						</div>
 						<button
@@ -1371,6 +1386,51 @@
 								</div>
 							</div>
 
+							<label class="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#080d14] p-2.5">
+								<span>
+									<span class="block text-slate-300">Introspeksi Mingguan Otomatis</span>
+									<span class="block text-[10px] text-slate-500">Dijalankan cron server sesuai jadwal di bawah</span>
+								</span>
+								<input
+									type="checkbox"
+									checked={agentStore.automation.weeklyReviewEnabled}
+									onchange={(e) => agentStore.setWeeklyReviewEnabled(e.currentTarget.checked)}
+									class="h-4 w-4 accent-emerald-500"
+								/>
+							</label>
+
+							<div class="grid grid-cols-2 gap-2">
+								<div>
+									<label for="w-day" class="mb-1 block text-[10px] text-slate-500">Hari Review Mingguan</label>
+									<select
+										id="w-day"
+										value={agentStore.automation.weeklyReviewDay}
+										onchange={(e) => agentStore.setWeeklySchedule({ weeklyReviewDay: e.currentTarget.value })}
+										class="h-8 w-full rounded-lg border border-slate-800 bg-[#06090e] px-2 text-xs text-white"
+									>
+										{#each WEEKDAYS as day (day)}
+											<option value={day}>{day}</option>
+										{/each}
+									</select>
+								</div>
+								<div>
+									<label for="w-hour" class="mb-1 block text-[10px] text-slate-500">Jam (WIB, 0–23)</label>
+									<input
+										id="w-hour"
+										type="number"
+										min="0"
+										max="23"
+										step="1"
+										value={agentStore.automation.weeklyReviewHourWib}
+										onchange={(e) =>
+											agentStore.setWeeklySchedule({
+												weeklyReviewHourWib: Number(e.currentTarget.value)
+											})}
+										class="h-8 w-full rounded-lg border border-slate-800 bg-[#06090e] px-2 font-mono text-xs text-white"
+									/>
+								</div>
+							</div>
+
 							<div>
 								<label for="w-mode" class="mb-1 block text-[10px] text-slate-500">Mode Revisi Mingguan</label>
 								<select
@@ -1392,7 +1452,9 @@
 						dan <code class="text-purple-300">PUBLIC_APP_URL</code> (domain publik HTTPS untuk pendaftaran webhook Helius) pada file
 						<code class="text-slate-200">.env</code> di server.
 						Setiap aksi AI (scan, analisa wallet, analisa sinyal whale, debat, review mingguan) dihitung sebagai 1 aksi terhadap kuota harian Anda yang diatur Admin Master di Panel Admin.
-						Auto-Trader, discovery berkala, Whale Scrapper, dan polling webhook berjalan selama aplikasi terbuka di browser.
+						Auto-Trader, discovery berkala, Whale Scrapper, order limit, sinkronisasi webhook whale, dan review mingguan kini berjalan di
+						<strong class="text-slate-300">server (scheduler internal + endpoint cron <code class="text-purple-300">/api/cron/automation</code>)</strong>
+						sehingga tetap berjalan tanpa membuka aplikasi di browser. Isi <code class="text-purple-300">CRON_SECRET</code> bila ingin memicu cron dari luar.
 					</div>
 				</section>
 			</div>

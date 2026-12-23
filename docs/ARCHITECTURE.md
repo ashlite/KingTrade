@@ -38,6 +38,7 @@ d:\WEB\King Trade\
 │   ├── AUTH_FIREBASE.md            # Panduan setup Firebase Auth, Firestore, approval & limit
 │   └── GIT_WORKFLOW.md             # Konvensi commit, branching, SemVer, rilis & tag
 ├── scripts/
+│   ├── automation-tick.ts          # Jalankan satu siklus otomasi server dari CLI (crontab host)
 │   └── release.ts                  # Otomasi rilis: bump versi, changelog, commit, tag
 ├── src/
 │   ├── app.d.ts                    # Tipe App.Locals (auth) & namespace App
@@ -59,6 +60,7 @@ d:\WEB\King Trade\
 │   │       ├── prices/+server.ts   # Legacy: proxy harga CoinGecko 9 token fallback (cache 20s)
 │   │       ├── candles/+server.ts  # Proxy kline Binance legacy / candle simulasi token lain
 │   │       ├── agent/              # Endpoint model, scan, wallet, whale-scraper, whale-signals, whale-analyze, debate, weekly review
+│   │       ├── cron/automation/    # Endpoint cron eksternal (verifikasi CRON_SECRET) untuk memicu siklus otomasi server
 │   │       └── webhooks/whale/     # Endpoint publik webhook Helius (verifikasi secret) untuk notifikasi trading wallet
 │   └── lib/
 │       ├── types.ts                # Definisi tipe TypeScript domain trading
@@ -77,6 +79,9 @@ d:\WEB\King Trade\
 │       ├── server/
 │       │   ├── openrouter.ts       # Klien OpenRouter + katalog model + hasOpenRouterKey
 │       │   ├── markets.ts          # Katalog koin Solana dari Jupiter Token API v2 (cache 60s)
+│       │   ├── agentTasks.ts       # Logika tugas AI (scan, whale-analyze, debate, weekly review) dipakai route & cron
+│       │   ├── automation.ts       # Engine otomasi server: limit order, Whale Scrapper, inbox webhook, discovery, weekly review
+│       │   ├── automationScheduler.ts # Scheduler internal ala cron (init hook) + status
 │       │   ├── state.ts            # Baca/tulis state pengguna di Firestore (maks. 800 KB)
 │       │   ├── firebase.ts         # Verifikasi ID token (jose) + Firestore REST (service account)
 │       │   └── auth.ts             # Bootstrap Admin Master, approval, kuota AI, admin user ops
@@ -150,7 +155,17 @@ flowchart LR
 - **Deteksi Drift Harga:** Jika sumber cache adalah `simulated` dan harga penutupan terakhir berbeda `> 5%` dari parameter `price`, server otomatis menghasilkan ulang rangkaian candle agar selaras dengan harga live terbaru.
 - **Fallback:** Fungsi `generateCandles()` di `src/lib/market.ts` membentuk 160 candle deterministik dengan seed dari simbol token yang berakhir tepat pada `targetPrice`.
 
-> **Proteksi:** Sejak v1.1.0 seluruh endpoint `/api/*` (kecuali `/api/health`, `/api/auth/config`, `/api/auth/session`, dan `/api/auth/me`) mewajibkan Bearer ID token Firebase pengguna berstatus `approved` melalui `src/hooks.server.ts`. Rincian endpoint auth, admin, dan kuota AI ada di bagian 11.
+> **Proteksi:** Seluruh endpoint `/api/*` mewajibkan Bearer ID token Firebase pengguna berstatus `approved` melalui `src/hooks.server.ts`, kecuali endpoint publik yang memverifikasi rahasia sendiri: `/api/health`, `/api/auth/*`, `/api/webhooks/*` (`WHALE_WEBHOOK_SECRET`), dan `/api/cron/*` (`CRON_SECRET`). Rincian endpoint auth, admin, dan kuota AI ada di bagian 11.
+
+#### Otomasi Server (`src/lib/server/automation.ts` + `automationScheduler.ts`)
+
+Seluruh otomasi dijalankan **di server** tanpa memerlukan browser terbuka:
+
+1. **Pemicu:** hook `init` di `src/hooks.server.ts` memanggil `startAutomationScheduler()` saat proses server start (tick default 60 detik, `AUTOMATION_TICK_SECONDS`; bisa dimatikan dengan `AUTOMATION_SCHEDULER_ENABLED=false`). Pemicu eksternal tersedia lewat `GET/POST /api/cron/automation` (wajib `CRON_SECRET`) atau CLI `bun run automation:tick` untuk crontab host.
+2. **Siklus (`runAutomationCycle`):** membaca daftar pengguna approved (`listAllUsers`), lalu untuk tiap pengguna membaca `appState/agent` & `appState/trading` dari Firestore. Satu siklus hanya boleh berjalan sekaligus (single-flight).
+3. **Yang dijalankan:** (a) cek & isi order limit paper, (b) Whale Scrapper tiap 3 hari + sinkronisasi webhook Helius, (c) proses inbox `agentInbox/whaleWebhook` → analisa `smart_money` → opsional debat/auto-paper, (d) auto-discovery saat Auto-Trader ON + auto-debate/auto-paper sesuai guardrails/kuota/budget, (e) introspeksi mingguan terjadwal sesuai hari/jam WIB.
+4. **Kuota & biaya:** tugas AI memakai `runOpportunityScanTask`, `runWhaleAnalyzeTask`, `runDebateTradeTask`, `runWeeklyReviewTask` di `src/lib/server/agentTasks.ts` — fungsi yang sama dengan endpoint `/api/agent/*` — sehingga `checkAiQuota` dan `recordAiUsage` tetap berlaku. Bila kuota habis, `discoveryPausedUntil` diset ke 00:00 WIB berikutnya.
+5. **Persistensi:** hasil ditulis ke `users/{uid}/appState/{agent,trading}` via `saveUserState` (termasuk `lastDiscoveryAt`, `nextDiscoveryAt`, `discoveryPausedUntil`, `lastWeeklyReviewAt`, `nextWeeklyReviewAt`, `serverAutomation`). Klien menariknya lewat `CloudStateSync` (polling 60 detik/fokus) dan hanya menjalankan aksi manual; timer 1 detik di browser hanya memperbarui hitung mundur UI.
 
 ---
 
@@ -229,7 +244,18 @@ docker compose ps
 docker compose logs -f king-trade
 ```
 
-Aplikasi akan tersedia di `http://<SERVER_IP>:3000` (atau dibalik reverse proxy seperti Caddy/Nginx untuk HTTPS). `docker-compose.yml` meneruskan isi `.env` sebagai environment runtime (`env_file`, opsional) dan mendeklarasikan seluruh variabel `.env.example` di bagian `environment` dengan interpolasi `${VAR:-default}` (`HOST`, `PORT`, `PUBLIC_APP_URL`, `PUBLIC_FIREBASE_*`, kredensial service account Firebase, `OPENROUTER_*`, `HELIUS_API_KEY`, `SOLANA_RPC_URL`, `WHALE_WEBHOOK_SECRET`). Dengan begitu `PUBLIC_FIREBASE_*` dan rahasia server tidak perlu di-bake ke dalam image; perubahan `.env` cukup diikuti restart container.
+Aplikasi akan tersedia di `http://<SERVER_IP>:3000` (atau dibalik reverse proxy seperti Caddy/Nginx untuk HTTPS). `docker-compose.yml` meneruskan isi `.env` sebagai environment runtime (`env_file`, opsional) dan mendeklarasikan seluruh variabel `.env.example` di bagian `environment` dengan interpolasi `${VAR:-default}` (`HOST`, `PORT`, `PUBLIC_APP_URL`, `PUBLIC_FIREBASE_*`, kredensial service account Firebase, `OPENROUTER_*`, `HELIUS_API_KEY`, `SOLANA_RPC_URL`, `WHALE_WEBHOOK_SECRET`, `CRON_SECRET`, `AUTOMATION_SCHEDULER_ENABLED`, `AUTOMATION_TICK_SECONDS`). Dengan begitu `PUBLIC_FIREBASE_*` dan rahasia server tidak perlu di-bake ke dalam image; perubahan `.env` cukup diikuti restart container.
+
+### Cron Eksternal (opsional)
+
+Scheduler internal sudah menjalankan otomasi tiap tick tanpa konfigurasi tambahan. Bila ingin dikendalikan cron job eksternal (crontab server, Coolify Scheduled Task, dsb.), isi `CRON_SECRET` lalu panggil:
+
+```bash
+* * * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" \
+  https://domain-anda.example/api/cron/automation >> /var/log/king-trade-cron.log 2>&1
+```
+
+Tambahkan `?uid=<firebase-uid>` untuk memproses satu akun saja. Endpoint menerima `GET` maupun `POST` (untuk `POST` dengan body form, sertakan `Content-Type: application/json` agar lolos proteksi CSRF SvelteKit), dan verifikasi `Authorization: Bearer <secret>`, header `x-cron-secret`, atau query `?secret=`. Bila hanya memakai cron eksternal, set `AUTOMATION_SCHEDULER_ENABLED=false`. Alternatif tanpa HTTP di host Bun: `* * * * * cd /path/king-trade && bun run automation:tick`.
 
 ---
 
@@ -242,7 +268,7 @@ Aplikasi akan tersedia di `http://<SERVER_IP>:3000` (atau dibalik reverse proxy 
 - **Endpoint `/api/state/[section]`:** `GET` mengembalikan `{ section, exists, data, updatedAt }`; `PUT` menerima `{ data: object }`, menyimpan JSON (maks. 800 KB) dan mengembalikan `{ ok, section, updatedAt }`. UID diambil dari `locals.auth` (Bearer ID token) sehingga setiap pengguna hanya bisa mengakses state miliknya; section divalidasi hanya `trading` atau `agent`.
 - **State yang disinkronkan:**
   - `trading`: saldo USDC, holdings, open orders, riwayat trade, favorit, pair aktif, timeframe.
-  - `agent`: routing model/preset/kustom, automation (termasuk intensitas discovery & Whale Scrapper), guardrails, whale watchlist top 100 beserta posisi, whale signals (+ analisa), opportunities, debate runs, playbook & versi aktif, weekly reviews, status scrape/webhook terakhir, dan jadwal discovery terakhir.
+  - `agent`: routing model/preset/kustom, automation (termasuk intensitas discovery, Whale Scrapper, jadwal review mingguan), guardrails, whale watchlist top 100 beserta posisi, whale signals (+ analisa), opportunities, debate runs, playbook & versi aktif, weekly reviews, status scrape/webhook terakhir, jadwal discovery (`lastDiscoveryAt`, `nextDiscoveryAt`, `discoveryPausedUntil`), jadwal review (`lastWeeklyReviewAt`, `nextWeeklyReviewAt`), dan status aksi server (`serverAutomation`). State ini juga ditulis oleh scheduler/cron server, lalu ditarik klien via `CloudStateSync`.
 - **`localStorage` (cache offline per-uid):** `king-trade-solana-v1:{uid}`, `king-trade-agent-v1:{uid}`, `king-trade-sync-meta-v1:{uid}`. Data lama (`king-trade-solana-v1` / `king-trade-agent-v1` tanpa uid) dimigrasikan sekali saat login pertama lalu dihapus dari kunci global, dan otomatis di-seed ke Firestore bila cloud masih kosong.
 - **Resolusi konflik:** last-write-wins terkontrol — perubahan lokal menandai `dirty=true` dan di-push setelah debounce; saat load, state lokal `dirty`/lebih baru menang dan di-push, selain itu state cloud diterapkan. Perubahan lain ditarik saat fokus/online/polling 60 detik.
 
@@ -258,6 +284,7 @@ Checklist sebelum merilis perubahan baru:
    - Jika env Firebase belum lengkap: tampil layar panduan setup, bukan konten aplikasi.
    - Login pengguna pertama → otomatis menjadi Admin Master dan dapat membuka `/admin`; pengguna kedua → layar menunggu persetujuan; setelah disetujui → aplikasi terbuka.
    - Badge kuota AI di menu akun & `/agent` bertambah setelah aksi AI; limit yang habis menghasilkan toast `429` (`AI_RUN_LIMIT` / `AI_COST_LIMIT`).
+   - Otomasi server: dengan `AUTOMATION_SCHEDULER_ENABLED=true`, log server menampilkan `[automation] Scheduler internal aktif...` saat start; tanpa membuka browser, state di Firestore (mis. Whale Scrapper/`nextDiscoveryAt`/order limit) tetap diperbarui sesuai jadwal. Uji cron eksternal: `curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/automation` → `200` dengan ringkasan siklus; tanpa secret → `401`/`503`.
    - Status HTTP `/`, `/agent`, `/admin`, `/api/markets`, `/api/prices`, dan `/api/candles` bernilai `200` setelah login approved.
    - Daftar Pasar Solana memuat ±1.500+ koin, urut market cap terbesar per kategori, pencarian menemukan token apa pun, tombol **Tampilkan lebih banyak** bekerja, dan tidak ada sparkline di samping harga.
    - Tidak ada error di console browser.
@@ -307,7 +334,7 @@ Aplikasi tertutup untuk umum: hanya pengguna Firebase yang **login** dan berstat
 
 - **Tipe & helper bersama:** `src/lib/auth/types.ts` (`UserLimits`, `UserUsage`, `DEFAULT_USER_LIMITS`, `LIMIT_BOUNDS`, `todayWib()` berbasis WIB UTC+7, `normalizeUsage()`).
 - **Pemeriksaan:** `checkAiQuota(context)` — Admin Master selalu lolos; pengguna lain ditolak `429 AI_RUN_LIMIT` bila `usage.aiRuns >= limits.dailyAiRuns` atau `429 AI_COST_LIMIT` bila `usage.aiCostUsd >= limits.dailyAiCostUsd`.
-- **Pencatatan:** `recordAiUsage(uid, costUsd)` di akhir endpoint `scan-opportunities`, `analyze-wallet`, `whale-analyze`, `debate-trade`, dan `weekly-review` (1 run per aksi + akumulasi estimasi biaya OpenRouter; biaya 0 saat simulasi). `/api/agent/models` dan `/api/agent/whale-scraper` (tanpa LLM) tidak dihitung. Webhook publik `/api/webhooks/whale` diverifikasi dengan `WHALE_WEBHOOK_SECRET` dan menyimpan sinyal ke `users/{uid}/agentInbox/whaleWebhook`.
+- **Pencatatan:** `recordAiUsage(uid, costUsd)` di akhir endpoint `scan-opportunities`, `analyze-wallet`, `whale-analyze`, `debate-trade`, dan `weekly-review`, serta otomatis oleh tugas yang sama saat dijalankan scheduler/cron server (1 run per aksi + akumulasi estimasi biaya OpenRouter; biaya 0 saat simulasi). `/api/agent/models` dan `/api/agent/whale-scraper` (tanpa LLM) tidak dihitung. Webhook publik `/api/webhooks/whale` diverifikasi dengan `WHALE_WEBHOOK_SECRET` dan menyimpan sinyal ke `users/{uid}/agentInbox/whaleWebhook`.
 - **Reset harian:** `normalizeUsage()` menganggap pemakaian bertanggal selain hari ini (WIB) sebagai nol; penulisan berikutnya menyimpan tanggal baru.
 
 ### 11.4 Endpoint Auth & Admin
@@ -322,6 +349,7 @@ Aplikasi tertutup untuk umum: hanya pengguna Firebase yang **login** dan berstat
 | `PATCH /api/admin/users/[uid]` | Approved + `role: admin` | Ubah `status` (`approved`/`suspended`) dan/atau `limits`; menolak perubahan Admin Master (`403 MASTER_PROTECTED`) |
 | `GET /api/state/[section]` | Approved (pemilik) | Baca state `trading`/`agent` milik pengguna dari Firestore (`{ section, exists, data, updatedAt }`) |
 | `PUT /api/state/[section]` | Approved (pemilik) | Simpan state `trading`/`agent` milik pengguna (`{ data: object }`, maks. 800 KB) dan kembalikan `{ ok, section, updatedAt }` |
+| `GET/POST /api/cron/automation` | Publik + `CRON_SECRET` | Pemicu cron eksternal: jalankan satu siklus otomasi server untuk semua pengguna approved (opsional `?uid=`); respons ringkasan siklus |
 
 ### 11.5 Keamanan & Batasan
 

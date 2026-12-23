@@ -48,12 +48,13 @@ export function toAuthFailure(error: unknown): AuthFailure {
 	return failure(500, 'AUTH_INTERNAL_ERROR', 'Terjadi kesalahan pada layanan autentikasi.');
 }
 
-/** Endpoint publik: healthcheck, auth, dan webhook eksternal (diverifikasi via secret di route masing-masing). */
+/** Endpoint publik: healthcheck, auth, webhook & cron eksternal (diverifikasi via secret di route masing-masing). */
 export function isPublicApiPath(pathname: string): boolean {
 	return (
 		pathname === '/api/health' ||
 		pathname.startsWith('/api/auth/') ||
-		pathname.startsWith('/api/webhooks/')
+		pathname.startsWith('/api/webhooks/') ||
+		pathname.startsWith('/api/cron/')
 	);
 }
 
