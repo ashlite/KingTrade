@@ -3,6 +3,12 @@
 		{
 			"version": "Unreleased",
 			"date": null,
+			"title": "",
+			"changes": []
+		},
+		{
+			"version": "1.6.0",
+			"date": "2026-12-23",
 			"title": "Otomasi dipindahkan ke server: scheduler internal + cron job berjalan tanpa browser.",
 			"changes": [
 				{

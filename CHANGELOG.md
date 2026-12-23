@@ -6,6 +6,25 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-23
+
+Otomasi dipindahkan ke server: scheduler internal + cron job berjalan tanpa browser.
+
+### Ditambahkan
+
+- Engine otomasi server (src/lib/server/automation.ts) menjalankan seluruh operasi otomatis untuk pengguna approved langsung dari state Firestore: auto-discovery & auto-debate/auto-paper, Whale Scrapper tiap 3 hari, pemrosesan inbox webhook whale (analisa smart_money + opsional debat/auto-trade), eksekusi order limit paper, dan introspeksi mingguan terjadwal beserta auto-apply aman.
+- Scheduler internal ala cron dinyalakan dari hook init SvelteKit (tick default 60 detik, dapat diatur lewat AUTOMATION_TICK_SECONDS / dimatikan lewat AUTOMATION_SCHEDULER_ENABLED=false) serta endpoint publik terproteksi GET/POST /api/cron/automation dengan secret CRON_SECRET untuk cron eksternal (crontab/Coolify Scheduled Task). Tersedia juga perintah CLI bun run automation:tick untuk crontab host.
+- UI AI Trading Room kini menampilkan status aksi terakhir server, jadwal berikutnya, serta kontrol toggle Introspeksi Mingguan Otomatis beserta pilihan hari dan jam WIB; state jadwal (nextDiscoveryAt, discoveryPausedUntil, nextWeeklyReviewAt, serverAutomation) disinkronkan ke Firestore.
+
+### Diubah
+
+- AgentStore di browser tidak lagi menjalankan timer otomasi (auto-discovery, Whale Scrapper, polling webhook whale). Klien hanya memperbarui jam hitung mundur, menarik state hasil otomasi server lewat CloudStateSync, dan tetap menyediakan aksi manual (Scan Sekarang, Scrape Sekarang, debat, review, simulasi sinyal).
+- Logika tugas AI (scan-opportunities, whale-analyze, debate-trade, weekly-review) diekstrak ke src/lib/server/agentTasks.ts sehingga endpoint /api/agent/* dan scheduler server memakai implementasi, kuota, serta pencatatan biaya yang sama.
+
+### Keamanan
+
+- Endpoint /api/cron/automation mewajibkan CRON_SECRET (header Authorization: Bearer, x-cron-secret, atau query secret) dan menolak permintaan tanpa secret yang valid; /api/cron/* dikecualikan dari gerbang Firebase hanya karena verifikasi secret dilakukan di route. Variabel CRON_SECRET ditambahkan ke .env.example dan docker-compose.yml.
+
 ## [1.5.1] - 2026-12-23
 
 Rilis v1.5.1: input guardrail Max Posisi Terbuka (maxConcurrentPositions).
