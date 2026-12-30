@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-31
+
+Documentation sync
+
+### Changed
+
+- Documentation sync for the completed overhaul: every PRD requirement is marked Shipped (v3.0.0), the limitations and delivery record reflect the shipped engine, dashboard, terminal and AI Trading Team, and the architecture, README, authentication guide and environment examples match the released code. No functional changes.
+
 ## [3.0.0] - 2026-12-31
 
 AI Trading Team
