@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-31
+
+### Added
+
+- Portfolio Dashboard at /dashboard: summary cards for equity, available USDC, open positions, unrealized and realized PnL, net performance, return %, win rate, profit factor and average rating; an equity and performance chart with 24H/7D/30D/ALL ranges and cash-movement markers; and a cash panel with deposit and withdrawal modals (up to 10,000 USDC, optional note, resulting balance) plus the cash ledger.
+- Open and closed positions tables with live PnL, mint suffixes for duplicate symbols, star ratings and holding time. Clicking a row opens a URL-synced position detail drawer with opening and closing decision cards, agent contributions, full-discussion links, fill timeline, notes and the rating form.
+- Closed positions can be rated from 1 to 5 stars with a comment; the rating date is saved and shown, and ratings can be edited later. Open positions have no rating control.
+- Transactions list on the dashboard combining fills, limit-order events and deposits or withdrawals with filters by type and token. Dashboard added as the first item in the top navigation.
+
+### Changed
+
+- Reset account moved from the terminal to the dashboard with a confirmation dialog listing what is deleted and kept. Resetting restores 10,000 USDC as an initial deposit, keeps the watchlist and AI settings, restores the initial playbook, clears team activity and switches the team off.
+
 ## [1.8.0] - 2026-12-31
 
 ### Added
