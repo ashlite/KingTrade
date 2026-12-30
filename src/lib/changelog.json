@@ -3,8 +3,13 @@
 		{
 			"version": "Unreleased",
 			"date": null,
-			"title": "",
-			"changes": []
+			"title": "Documentation sync",
+			"changes": [
+				{
+					"type": "changed",
+					"text": "Documentation sync for the completed overhaul: every PRD requirement is marked Shipped (v3.0.0), the limitations and delivery record reflect the shipped engine, dashboard, terminal and AI Trading Team, and the architecture, README, authentication guide and environment examples match the released code. No functional changes."
+				}
+			]
 		},
 		{
 			"version": "3.0.0",
