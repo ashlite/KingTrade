@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-31
+
+### Added
+
+- Position-first trading terminal at /terminal: the left panel shows open positions with live unrealized PnL and a watchlist with star toggles; token search returns matches by symbol, name or mint and offers a secondary Browse all markets view with category filters and market-cap ordering. Duplicate symbols display a mint suffix.
+- Selection rules on /terminal: a direct /terminal?token=<mint> link (or a unique catalog symbol) is honoured, otherwise the first open position is selected, then the first watchlist entry, and with neither an empty state offers Search a token and Fund account (deposit modal).
+- Trade panel Close position flow with an optional closing note that is stored as the position's closing record on the dashboard; open orders for the selected token are listed under the trade panel with cancel buttons and a link to all orders on the dashboard. Mobile drawers provide access to positions, watchlist and search.
+
+### Changed
+
+- The home page / is now the Portfolio Dashboard; the previous dashboard URL /dashboard permanently redirects to / (keeping query parameters), and Open in terminal links point to /terminal?token=<mint>. Top navigation order is now Dashboard, Terminal, AI Trading Room and Admin.
+
+### Removed
+
+- The portfolio dock was removed from the terminal (its content lives on the dashboard) and the old token list panel was replaced by the new token search and browse component.
+
 ## [1.9.0] - 2026-12-31
 
 ### Added

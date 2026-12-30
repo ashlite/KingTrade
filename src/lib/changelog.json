@@ -4,6 +4,12 @@
 			"version": "Unreleased",
 			"date": null,
 			"title": "",
+			"changes": []
+		},
+		{
+			"version": "2.0.0",
+			"date": "2026-12-31",
+			"title": "",
 			"changes": [
 				{
 					"type": "added",
