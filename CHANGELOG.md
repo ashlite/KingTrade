@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-31
+
 ### Added
 
 - Documentation for the overhaul: an English README, the product requirements in docs/PRD.md, the six-agent AI Trading Team design in docs/AI_TEAM.md and the phased development plan in docs/DEVELOPMENT_PLAN.md.
