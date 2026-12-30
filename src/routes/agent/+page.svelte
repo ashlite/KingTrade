@@ -42,7 +42,7 @@
 	let newWhaleAddr = $state('');
 	let newWhaleLabel = $state('');
 	let debateSymbol = $state('SOL');
-	const WEEKDAYS = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+	const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 	let activeRun = $derived(agentStore.debateRuns[0] ?? null);
 	let activeWhalesCount = $derived(agentStore.whales.filter((wallet) => wallet.active).length);
@@ -51,11 +51,11 @@
 	);
 
 	const tabs: Array<{ key: TabKey; label: string; icon: typeof Radar }> = [
-		{ key: 'opportunities', label: 'Peluang', icon: Radar },
-		{ key: 'wallet', label: 'Analisa Wallet', icon: Wallet },
-		{ key: 'debate', label: 'Diskusi & Eksekusi', icon: MessageSquare },
-		{ key: 'weekly', label: 'Introspeksi Mingguan', icon: History },
-		{ key: 'settings', label: 'Model & Guardrails', icon: Sliders }
+		{ key: 'opportunities', label: 'Opportunities', icon: Radar },
+		{ key: 'wallet', label: 'Wallet Analysis', icon: Wallet },
+		{ key: 'debate', label: 'AI Discussion & Execution', icon: MessageSquare },
+		{ key: 'weekly', label: 'Weekly Retrospective & Playbook', icon: History },
+		{ key: 'settings', label: 'Model Settings & Guardrails', icon: Sliders }
 	];
 
 	function addWhaleSubmit(e: SubmitEvent) {
@@ -86,7 +86,7 @@
 		if (totalSeconds >= 3600) {
 			const hours = Math.floor(totalSeconds / 3600);
 			const minutes = Math.floor((totalSeconds % 3600) / 60);
-			return `${hours}j ${minutes}m`;
+			return `${hours}h ${minutes}m`;
 		}
 		if (totalSeconds >= 60) {
 			const minutes = Math.floor(totalSeconds / 60);
@@ -128,11 +128,11 @@
 								? 'bg-emerald-500/15 text-emerald-300'
 								: 'bg-amber-500/15 text-amber-300'}"
 						>
-							{agentStore.openRouterConfigured ? 'OpenRouter Live' : 'Mode Simulasi (No API Key)'}
+							{agentStore.openRouterConfigured ? 'OpenRouter Live' : 'Simulation Mode (No API Key)'}
 						</span>
 					</div>
 					<p class="mt-0.5 text-xs text-slate-400">
-						10 modul OpenRouter • Discovery → Debat Multi-Agen → Guardrails & Auto-Paper → Introspeksi Mingguan
+						10 OpenRouter modules • Discovery → Multi-Agent Debate → Guardrails & Auto-Paper → Weekly Introspection
 					</p>
 				</div>
 			</div>
@@ -141,16 +141,16 @@
 				{#if !authStore.isMaster && authStore.user}
 					<div
 						class="rounded-lg border border-slate-800 bg-[#070b11] px-3 py-1.5 text-right"
-						title="Kuota aksi AI harian yang diberikan Admin Master (reset 00:00 WIB)"
+						title="Daily AI action quota granted by the Master Admin (resets at 00:00 WIB)"
 					>
-						<div class="text-[10px] text-slate-500 uppercase">Kuota AI Harian</div>
+						<div class="text-[10px] text-slate-500 uppercase">Daily AI Quota</div>
 						<div class="font-mono text-xs font-bold text-white">
-							{authStore.user.usage.aiRuns}<span class="text-slate-500">/{authStore.user.limits.dailyAiRuns} aksi</span>
+							{authStore.user.usage.aiRuns}<span class="text-slate-500">/{authStore.user.limits.dailyAiRuns} actions</span>
 						</div>
 					</div>
 				{/if}
 				<div class="rounded-lg border border-slate-800 bg-[#070b11] px-3 py-1.5 text-right">
-					<div class="text-[10px] text-slate-500 uppercase">Biaya LLM Hari Ini</div>
+					<div class="text-[10px] text-slate-500 uppercase">Today's LLM Cost</div>
 					<div class="font-mono text-xs font-bold text-white">
 						${agentStore.dailyLlmCostUsd.toFixed(4)}
 						<span class="text-slate-500">/ ${agentStore.guardrails.maxDailyCostUsd.toFixed(2)}</span>
@@ -171,10 +171,10 @@
 									: 'text-amber-300'}"
 						>
 							{#if agentStore.autoDiscoveryStatus.state === 'running'}
-								Berjalan...
+								Running...
 							{:else if agentStore.autoDiscoveryStatus.state === 'active'}
 								{#if agentStore.autoDiscoveryStatus.nextAt}
-									Berikutnya {formatCountdown(agentStore.autoDiscoveryStatus.nextAt)}
+									Next {formatCountdown(agentStore.autoDiscoveryStatus.nextAt)}
 								{:else}
 									{agentStore.autoDiscoveryStatus.label}
 								{/if}
@@ -212,7 +212,7 @@
 			{/each}
 		</nav>
 
-		<!-- TAB 1: PELUANG -->
+		<!-- TAB 1: OPPORTUNITIES -->
 		{#if activeTab === 'opportunities'}
 			<div class="grid gap-4 lg:grid-cols-[1.25fr_1fr]">
 				<!-- Daily Opportunity Scanner -->
@@ -221,7 +221,7 @@
 						<div>
 							<h2 class="flex items-center gap-2 text-sm font-bold text-white">
 								<Sparkles class="h-4 w-4 text-emerald-400" />
-								Top Opportunities Harian
+								Daily Top Opportunities
 							</h2>
 							<p class="text-[11px] text-slate-400">
 								Model: <span class="font-mono text-purple-300">{agentStore.moduleConfigs.opportunity_scanner.model}</span>
@@ -233,13 +233,13 @@
 							class="solana-gradient-bg flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-[#06090e] transition hover:brightness-110 disabled:opacity-50"
 						>
 							<Radar class="h-3.5 w-3.5 {agentStore.scanning ? 'animate-spin' : ''}" />
-							<span>{agentStore.scanning ? 'Memindai...' : 'Scan Sekarang'}</span>
+							<span>{agentStore.scanning ? 'Scanning...' : 'Scan Now'}</span>
 						</button>
 					</div>
 
 					{#if agentStore.opportunities.length === 0}
 						<div class="rounded-xl border border-dashed border-slate-800 px-4 py-10 text-center text-xs text-slate-500">
-							Belum ada hasil scan. Klik <strong class="text-slate-300">Scan Sekarang</strong> untuk menjalankan modul <code>opportunity_scanner</code>.
+							No scan results yet. Click <strong class="text-slate-300">Scan Now</strong> to run the <code>opportunity_scanner</code> module.
 						</div>
 					{:else}
 						<div class="space-y-2.5">
@@ -250,7 +250,7 @@
 											<div class="flex items-center gap-2">
 												<span class="text-sm font-extrabold text-white">{opp.symbol} / USDC</span>
 												<span class="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
-													Skor {opp.score}/100
+													Score {opp.score}/100
 												</span>
 												<span class="font-mono text-[11px] {opp.change24h >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
 													{formatPercent(opp.change24h)}
@@ -263,14 +263,14 @@
 										<div class="flex flex-col items-end gap-2">
 											<div class="text-right font-mono text-[11px] text-slate-400">
 												<div class="font-bold text-white">{formatPrice(opp.price)}</div>
-												<div>Liq {formatCompact(opp.liquidity)}</div>
+												<div>Liq. {formatCompact(opp.liquidity)}</div>
 											</div>
 											<button
 												onclick={() => startDebateFromToken(opp.symbol)}
 												class="flex cursor-pointer items-center gap-1 rounded-lg border border-purple-500/40 bg-purple-500/15 px-2.5 py-1 text-[11px] font-bold text-purple-200 hover:bg-purple-500/25"
 											>
 												<MessageSquare class="h-3 w-3" />
-												Kirim ke Diskusi
+												Send to Discussion
 											</button>
 										</div>
 									</div>
@@ -280,13 +280,13 @@
 					{/if}
 				</section>
 
-				<!-- Status Auto-Discovery -->
+				<!-- Auto-Discovery status -->
 				<section class="flex flex-col gap-3 rounded-2xl border border-slate-800/80 bg-[#0b1017] p-4">
 					<div class="flex flex-wrap items-start justify-between gap-2">
 						<div>
 							<h2 class="flex items-center gap-2 text-sm font-bold text-white">
 								<Radar class="h-4 w-4 text-purple-400" />
-								Status Discovery Otomatis
+								Automatic Discovery Status
 							</h2>
 							<p class="mt-0.5 text-[11px] text-slate-400">{agentStore.autoDiscoveryStatus.detail}</p>
 						</div>
@@ -305,59 +305,59 @@
 
 					<div class="grid grid-cols-2 gap-2 text-[11px]">
 						<div class="rounded-xl border border-slate-800 bg-[#080d14] p-2.5">
-							<div class="text-[10px] text-slate-500 uppercase">Slot Posisi Terbuka</div>
+							<div class="text-[10px] text-slate-500 uppercase">Open Position Slots</div>
 							<div class="mt-0.5 font-mono text-sm font-extrabold text-white">
 								{agentStore.openPositionsCount}<span class="text-slate-500">/{agentStore.guardrails.maxConcurrentPositions}</span>
 							</div>
-							<div class="mt-0.5 text-[10px] text-slate-500">Discovery berhenti saat slot penuh</div>
+							<div class="mt-0.5 text-[10px] text-slate-500">Discovery stops when the slots are full</div>
 						</div>
 						<div class="rounded-xl border border-slate-800 bg-[#080d14] p-2.5">
-							<div class="text-[10px] text-slate-500 uppercase">Intensitas Pencarian</div>
+							<div class="text-[10px] text-slate-500 uppercase">Search Intensity</div>
 							<div class="mt-0.5 font-bold text-emerald-300">{agentStore.discoveryIntensityText}</div>
-							<div class="mt-0.5 font-mono text-[10px] text-slate-500">tiap {agentStore.discoveryIntervalMinutes} menit</div>
+							<div class="mt-0.5 font-mono text-[10px] text-slate-500">every {agentStore.discoveryIntervalMinutes} minutes</div>
 						</div>
 						<div class="rounded-xl border border-slate-800 bg-[#080d14] p-2.5">
-							<div class="text-[10px] text-slate-500 uppercase">Discovery Berikutnya</div>
+							<div class="text-[10px] text-slate-500 uppercase">Next Discovery</div>
 							<div class="mt-0.5 font-mono text-sm font-bold text-white">
 								{#if agentStore.autoDiscoveryStatus.state === 'active' && agentStore.autoDiscoveryStatus.nextAt}
 									{formatCountdown(agentStore.autoDiscoveryStatus.nextAt)}
 								{:else if agentStore.autoDiscoveryStatus.state === 'running'}
-									Berjalan
+									Running
 								{:else if agentStore.autoDiscoveryStatus.state === 'paused'}
-									Dijeda
+									Paused
 								{:else}
 									—
 								{/if}
 							</div>
 							<div class="mt-0.5 text-[10px] text-slate-500">
 								{agentStore.autoTraderEnabled && agentStore.automation.dailyScanEnabled
-									? 'Selama Auto-Trader ON'
-									: 'Aktifkan Auto-Trader'}
+									? 'While Auto-Trader is ON'
+									: 'Turn on Auto-Trader'}
 							</div>
 						</div>
 						<div class="rounded-xl border border-slate-800 bg-[#080d14] p-2.5">
-							<div class="text-[10px] text-slate-500 uppercase">Scan Terakhir</div>
+							<div class="text-[10px] text-slate-500 uppercase">Last Scan</div>
 							<div class="mt-0.5 font-bold text-white">
-								{agentStore.lastDiscoveryAt ? formatTimeAgo(agentStore.lastDiscoveryAt) : 'Belum ada'}
+								{agentStore.lastDiscoveryAt ? formatTimeAgo(agentStore.lastDiscoveryAt) : 'None yet'}
 							</div>
 							<div class="mt-0.5 truncate text-[10px] text-slate-500" title={agentStore.lastDiscoverySummary ?? ''}>
-								{agentStore.lastDiscoverySummary ?? 'Menunggu siklus pertama'}
+								{agentStore.lastDiscoverySummary ?? 'Waiting for the first cycle'}
 							</div>
 						</div>
 					</div>
 
 					<div class="rounded-xl border border-slate-800/70 bg-[#070b11] p-3 text-[11px] leading-relaxed text-slate-400">
-						Saat <strong class="text-slate-200">Auto-Trader ON</strong>, grup Discovery memindai peluang secara berkala
-						selama jumlah posisi terbuka masih di bawah <code class="text-purple-300">maxConcurrentPositions</code>.
-						Kandidat yang lolos <code class="text-purple-300">minOpportunityScore</code> diteruskan ke
-						<code class="text-purple-300">autoDebateScanner</code>. Atur intensitas & interval di tab
-						<strong class="text-slate-200">Model &amp; Guardrails</strong>.
+						While <strong class="text-slate-200">Auto-Trader is ON</strong>, the Discovery group scans for opportunities
+						periodically while the number of open positions stays below <code class="text-purple-300">maxConcurrentPositions</code>.
+						Candidates that pass <code class="text-purple-300">minOpportunityScore</code> are forwarded to
+						<code class="text-purple-300">autoDebateScanner</code>. Adjust intensity & interval in the
+						<strong class="text-slate-200">Model &amp; Guardrails</strong> tab.
 						<br />
 						<span class="text-slate-500">
-							Otomasi (discovery, Whale Scrapper, webhook whale, order limit, review mingguan) dijalankan
-							<strong class="text-slate-300">scheduler/cron di server</strong> — tetap berjalan walau browser ditutup.
+							Automation (discovery, Whale Scrapper, whale webhook, limit orders, weekly review) is run by the
+							<strong class="text-slate-300">server scheduler/cron</strong> — it keeps running even when the browser is closed.
 							{#if agentStore.serverAutomation?.lastRunAt}
-								Terakhir server menjalankan aksi: {formatTimeAgo(agentStore.serverAutomation.lastRunAt)}
+								Last server action: {formatTimeAgo(agentStore.serverAutomation.lastRunAt)}
 								{#if agentStore.serverAutomation.lastAction}
 									({agentStore.serverAutomation.lastAction})
 								{/if}
@@ -368,12 +368,12 @@
 			</div>
 		{/if}
 
-		<!-- TAB 2: ANALISA WALLET -->
+		<!-- TAB 2: WALLET ANALYSIS -->
 		{#if activeTab === 'wallet'}
 			<section class="rounded-2xl border border-slate-800/80 bg-[#0b1017] p-4">
-				<h2 class="text-sm font-bold text-white">Analisa Wallet Solana (`wallet_profiler` & `pnl_auditor`)</h2>
+				<h2 class="text-sm font-bold text-white">Solana Wallet Analysis (`wallet_profiler` & `pnl_auditor`)</h2>
 				<p class="mt-0.5 text-xs text-slate-400">
-					Model aktif: <span class="font-mono text-purple-300">{agentStore.moduleConfigs.wallet_profiler.model}</span> • Read-only tanpa meminta private key.
+					Active model: <span class="font-mono text-purple-300">{agentStore.moduleConfigs.wallet_profiler.model}</span> • Read-only, never asks for a private key.
 				</p>
 
 				<form
@@ -386,7 +386,7 @@
 					<input
 						type="text"
 						bind:value={walletInput}
-						placeholder="Masukkan alamat wallet Solana (base58)..."
+						placeholder="Enter a Solana wallet address (base58)..."
 						class="h-10 flex-1 rounded-xl border border-slate-800 bg-[#06090e] px-3 font-mono text-xs text-white outline-none focus:border-emerald-500/60"
 					/>
 					<button
@@ -394,7 +394,7 @@
 						disabled={agentStore.analyzingWallet}
 						class="solana-gradient-bg h-10 cursor-pointer rounded-xl px-5 text-xs font-extrabold text-[#06090e] transition hover:brightness-110 disabled:opacity-50"
 					>
-						{agentStore.analyzingWallet ? 'Menganalisa...' : 'Analisa Wallet'}
+						{agentStore.analyzingWallet ? 'Analyzing...' : 'Analyze Wallet'}
 					</button>
 				</form>
 
@@ -414,12 +414,12 @@
 						<div class="rounded-xl border border-slate-800 bg-[#080d14] p-4">
 							<div class="flex items-start justify-between">
 								<div>
-									<div class="text-[10px] text-slate-500 uppercase">Klasifikasi</div>
+									<div class="text-[10px] text-slate-500 uppercase">Classification</div>
 									<div class="mt-0.5 text-lg font-extrabold text-white">{agentStore.walletReport.classification}</div>
 									<div class="mt-0.5 font-mono text-[10px] text-slate-500">{shortenAddress(agentStore.walletReport.address, 8, 8)}</div>
 								</div>
 								<div class="text-right">
-									<div class="text-[10px] text-slate-500 uppercase">Skor Risiko</div>
+									<div class="text-[10px] text-slate-500 uppercase">Risk Score</div>
 									<div class="font-mono text-2xl font-extrabold {agentStore.walletReport.riskScore < 45 ? 'text-emerald-400' : agentStore.walletReport.riskScore < 70 ? 'text-amber-400' : 'text-rose-400'}">
 										{agentStore.walletReport.riskScore}<span class="text-xs text-slate-500">/100</span>
 									</div>
@@ -429,7 +429,7 @@
 
 							<div class="mt-4 grid grid-cols-2 gap-2 text-xs">
 								<div class="rounded-lg bg-[#0c121b] p-2.5">
-									<div class="text-[10px] text-slate-500">Estimasi Ekuitas</div>
+									<div class="text-[10px] text-slate-500">Estimated Equity</div>
 									<div class="mt-0.5 font-mono font-bold text-white">{formatUsdc(agentStore.walletReport.metrics.estimatedEquityUsd)}</div>
 								</div>
 								<div class="rounded-lg bg-[#0c121b] p-2.5">
@@ -443,7 +443,7 @@
 									</div>
 								</div>
 								<div class="rounded-lg bg-[#0c121b] p-2.5">
-									<div class="text-[10px] text-slate-500">Tx 30 Hari</div>
+									<div class="text-[10px] text-slate-500">30-Day Txs</div>
 									<div class="mt-0.5 font-mono font-bold text-white">{agentStore.walletReport.metrics.txCount30d}</div>
 								</div>
 							</div>
@@ -460,13 +460,13 @@
 						<div class="space-y-3 rounded-xl border border-slate-800 bg-[#080d14] p-4 text-xs">
 							<div>
 								<div class="mb-1 flex items-center justify-between">
-									<span class="font-bold text-white">Ringkasan AI</span>
+									<span class="font-bold text-white">AI Summary</span>
 									<span class="font-mono text-[10px] text-slate-500">{agentStore.walletReport.modelUsed} • {agentStore.walletReport.source}</span>
 								</div>
 								<p class="leading-relaxed text-slate-300">{agentStore.walletReport.summary}</p>
 							</div>
 							<div>
-								<div class="mb-1 font-bold text-amber-300">Peringatan</div>
+								<div class="mb-1 font-bold text-amber-300">Warnings</div>
 								<ul class="list-disc space-y-1 pl-4 text-slate-300">
 									{#each agentStore.walletReport.warnings as w (w)}
 										<li>{w}</li>
@@ -474,7 +474,7 @@
 								</ul>
 							</div>
 							<div>
-								<div class="mb-1 font-bold text-emerald-300">Rekomendasi</div>
+								<div class="mb-1 font-bold text-emerald-300">Recommendations</div>
 								<ul class="list-disc space-y-1 pl-4 text-slate-300">
 									{#each agentStore.walletReport.recommendations as r (r)}
 										<li>{r}</li>
@@ -486,7 +486,7 @@
 				{/if}
 			</section>
 
-			<!-- Whale Scrapper & Smart Money Tracker (satu kesatuan dengan Analisa Wallet) -->
+			<!-- Whale Scrapper & Smart Money Tracker (part of Wallet Analysis) -->
 			<section class="rounded-2xl border border-slate-800/80 bg-[#0b1017] p-4">
 				<div class="flex flex-wrap items-start justify-between gap-3">
 					<div>
@@ -495,9 +495,9 @@
 							Whale Scrapper & Smart Money Tracker
 						</h2>
 						<p class="mt-0.5 text-[11px] text-slate-400">
-							Mencari &amp; memperbarui posisi <strong class="text-slate-200">{WHALE_SCRAPER_WALLET_LIMIT} wallet top</strong>
-							setiap <strong class="text-slate-200">{WHALE_SCRAPER_INTERVAL_DAYS} hari</strong> •
-							Ambang sinyal {formatUsdc(agentStore.automation.minWhaleTxUsd)} • Anti-Chase {agentStore.guardrails.whaleAntiChasePct}%
+							Finds &amp; refreshes the positions of the <strong class="text-slate-200">top {WHALE_SCRAPER_WALLET_LIMIT} wallets</strong>
+							every <strong class="text-slate-200">{WHALE_SCRAPER_INTERVAL_DAYS} days</strong> •
+							Signal threshold {formatUsdc(agentStore.automation.minWhaleTxUsd)} • Anti-Chase {agentStore.guardrails.whaleAntiChasePct}%
 						</p>
 						<p class="text-[10px] text-slate-500">
 							Model <code class="text-purple-300">smart_money</code>:
@@ -512,7 +512,7 @@
 								onchange={() => agentStore.save()}
 								class="h-3.5 w-3.5 accent-sky-500"
 							/>
-							Auto tiap 3 hari
+							Auto every 3 days
 						</label>
 						<button
 							onclick={() => agentStore.runWhaleScraper({ manual: true })}
@@ -520,13 +520,13 @@
 							class="flex cursor-pointer items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-[11px] font-bold text-sky-300 transition hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-50"
 						>
 							<RefreshCw class="h-3.5 w-3.5 {agentStore.scraperRunning ? 'animate-spin' : ''}" />
-							<span>{agentStore.scraperRunning ? 'Scraping...' : 'Scrape Sekarang'}</span>
+							<span>{agentStore.scraperRunning ? 'Scraping...' : 'Scrape Now'}</span>
 						</button>
 						<button
 							onclick={() => agentStore.simulateWhaleSignal()}
 							class="cursor-pointer rounded-lg border border-slate-700 bg-slate-800/70 px-3 py-1.5 text-[11px] font-bold text-slate-200 hover:border-sky-500/40 hover:text-sky-300"
 						>
-							+ Simulasi Sinyal
+							+ Simulate Signal
 						</button>
 					</div>
 				</div>
@@ -534,42 +534,42 @@
 				<!-- Status strip -->
 				<div class="mt-3 grid gap-2 text-[11px] sm:grid-cols-2 lg:grid-cols-4">
 					<div class="rounded-xl border border-slate-800 bg-[#080d14] p-2.5">
-						<div class="text-[10px] text-slate-500 uppercase">Scrape Terakhir</div>
+						<div class="text-[10px] text-slate-500 uppercase">Last Scrape</div>
 						<div class="mt-0.5 font-bold text-white">
-							{agentStore.scraperState.lastRunAt ? formatTimeAgo(agentStore.scraperState.lastRunAt) : 'Belum pernah'}
+							{agentStore.scraperState.lastRunAt ? formatTimeAgo(agentStore.scraperState.lastRunAt) : 'Never'}
 						</div>
 						<div class="mt-0.5 text-[10px] text-slate-500">
 							{#if agentStore.scraperState.lastRunStatus === 'running'}
-								Sedang memperbarui posisi...
+								Updating positions...
 							{:else if agentStore.scraperState.lastRunStatus === 'error'}
-								<span class="text-rose-400">{agentStore.scraperState.lastRunError ?? 'Gagal'}</span>
+								<span class="text-rose-400">{agentStore.scraperState.lastRunError ?? 'Failed'}</span>
 							{:else if agentStore.scraperState.lastRunAt}
-								{agentStore.scraperState.positionsUpdated} posisi • {agentStore.scraperState.lastRunSource === 'live' ? 'live' : 'simulasi'}
+								{agentStore.scraperState.positionsUpdated} positions • {agentStore.scraperState.lastRunSource === 'live' ? 'live' : 'simulation'}
 							{:else}
-								Otomatis tiap {WHALE_SCRAPER_INTERVAL_DAYS} hari
+								Automatic every {WHALE_SCRAPER_INTERVAL_DAYS} days
 							{/if}
 						</div>
 					</div>
 					<div class="rounded-xl border border-slate-800 bg-[#080d14] p-2.5">
-						<div class="text-[10px] text-slate-500 uppercase">Scrape Berikutnya</div>
+						<div class="text-[10px] text-slate-500 uppercase">Next Scrape</div>
 						<div class="mt-0.5 font-bold text-white">
 							{!agentStore.automation.whaleScraperEnabled
-								? 'Nonaktif'
+								? 'Disabled'
 								: agentStore.whaleScraperNextAt
 									? formatCountdown(agentStore.whaleScraperNextAt)
-									: 'Menunggu...'}
+									: 'Waiting...'}
 						</div>
-						<div class="mt-0.5 text-[10px] text-slate-500">Top {WHALE_SCRAPER_WALLET_LIMIT} wallet / {WHALE_SCRAPER_INTERVAL_DAYS} hari</div>
+						<div class="mt-0.5 text-[10px] text-slate-500">Top {WHALE_SCRAPER_WALLET_LIMIT} wallets / {WHALE_SCRAPER_INTERVAL_DAYS} days</div>
 					</div>
 					<div class="rounded-xl border border-slate-800 bg-[#080d14] p-2.5">
-						<div class="text-[10px] text-slate-500 uppercase">Wallet Terpantau</div>
+						<div class="text-[10px] text-slate-500 uppercase">Watched Wallets</div>
 						<div class="mt-0.5 font-mono font-bold text-white">
 							{agentStore.whales.length}<span class="text-slate-500">/{WHALE_SCRAPER_WALLET_LIMIT}</span>
 						</div>
-						<div class="mt-0.5 text-[10px] text-slate-500">{activeWhalesCount} aktif • {manualWhalesCount} manual</div>
+						<div class="mt-0.5 text-[10px] text-slate-500">{activeWhalesCount} active • {manualWhalesCount} manual</div>
 					</div>
 					<div class="rounded-xl border border-slate-800 bg-[#080d14] p-2.5">
-						<div class="text-[10px] text-slate-500 uppercase">Webhook Trading</div>
+						<div class="text-[10px] text-slate-500 uppercase">Trading Webhook</div>
 						<div
 							class="mt-0.5 font-bold {agentStore.scraperState.webhookRegistered
 								? 'text-emerald-300'
@@ -578,18 +578,18 @@
 									: 'text-slate-400'}"
 						>
 							{agentStore.scraperState.webhookRegistered
-								? 'Terdaftar (Helius)'
+								? 'Registered (Helius)'
 								: agentStore.scraperState.webhookAvailable
-									? 'Siap didaftarkan'
-									: 'Belum tersedia'}
+									? 'Ready to register'
+									: 'Not available'}
 						</div>
 						<div class="mt-0.5 truncate text-[10px] text-slate-500" title={agentStore.scraperState.webhookError ?? '/api/webhooks/whale'}>
 							{#if agentStore.scraperState.webhookRegistered}
 								{agentStore.scraperState.webhookLastEventAt
-									? `Event terakhir ${formatTimeAgo(agentStore.scraperState.webhookLastEventAt)}`
-									: 'Notif trading → analisa otomatis'}
+									? `Last event ${formatTimeAgo(agentStore.scraperState.webhookLastEventAt)}`
+									: 'Trade notification → automatic analysis'}
 							{:else if agentStore.scraperState.webhookAvailable}
-								{agentStore.scraperState.webhookError || 'Didaftarkan otomatis saat scrape'}
+								{agentStore.scraperState.webhookError || 'Registered automatically on scrape'}
 							{:else}
 								Set HELIUS_API_KEY &amp; WHALE_WEBHOOK_SECRET
 							{/if}
@@ -611,13 +611,13 @@
 								<input
 									type="text"
 									bind:value={newWhaleLabel}
-									placeholder="Label (misal Whale DeFi)"
+									placeholder="Label (e.g. DeFi Whale)"
 									class="h-8 rounded-lg border border-slate-800 bg-[#06090e] px-2.5 text-xs text-white outline-none focus:border-purple-500/60"
 								/>
 								<input
 									type="text"
 									bind:value={newWhaleAddr}
-									placeholder="Alamat Solana base58..."
+									placeholder="Solana base58 address..."
 									class="h-8 rounded-lg border border-slate-800 bg-[#06090e] px-2.5 font-mono text-xs text-white outline-none focus:border-purple-500/60"
 								/>
 							</div>
@@ -625,15 +625,15 @@
 								type="submit"
 								class="flex h-8 cursor-pointer items-center justify-center gap-1 rounded-lg bg-slate-800 text-[11px] font-bold text-white hover:bg-slate-700"
 							>
-								<Plus class="h-3.5 w-3.5" /> Tambah Wallet Manual
+								<Plus class="h-3.5 w-3.5" /> Add Manual Wallet
 							</button>
 						</form>
 
 						<div class="flex items-center justify-between gap-2">
 							<h3 class="text-[11px] font-bold tracking-wide text-slate-400 uppercase">
-								Daftar Wallet Top ({agentStore.whales.length})
+								Top Wallet List ({agentStore.whales.length})
 							</h3>
-							<span class="text-[10px] text-slate-500">Posisi diperbarui tiap scrape</span>
+							<span class="text-[10px] text-slate-500">Positions refresh on every scrape</span>
 						</div>
 						<div class="max-h-[360px] space-y-1.5 overflow-y-auto pr-1">
 							{#each agentStore.whales as w (w.address)}
@@ -669,8 +669,8 @@
 												window.scrollTo({ top: 0, behavior: 'smooth' });
 											}}
 											class="cursor-pointer rounded p-1 text-slate-500 hover:text-sky-300"
-											title="Analisa wallet ini dengan wallet_profiler"
-											aria-label="Analisa wallet ini"
+											title="Analyze this wallet with wallet_profiler"
+											aria-label="Analyze this wallet"
 										>
 											<Wallet class="h-3.5 w-3.5" />
 										</button>
@@ -680,12 +680,12 @@
 												? 'bg-emerald-500/15 text-emerald-300'
 												: 'bg-slate-800 text-slate-500'}"
 										>
-											{w.active ? 'Aktif' : 'Pause'}
+											{w.active ? 'Active' : 'Paused'}
 										</button>
 										<button
 											onclick={() => agentStore.removeWhale(w.address)}
 											class="cursor-pointer rounded p-1 text-slate-500 hover:text-rose-400"
-											aria-label="Hapus whale"
+											aria-label="Remove whale"
 										>
 											<Trash2 class="h-3.5 w-3.5" />
 										</button>
@@ -699,15 +699,15 @@
 					<div class="flex flex-col gap-3">
 						<div class="flex items-center justify-between gap-2">
 							<h3 class="text-[11px] font-bold tracking-wide text-slate-400 uppercase">
-								Sinyal Trading Whale ({agentStore.whaleSignals.length})
+								Whale Trading Signals ({agentStore.whaleSignals.length})
 							</h3>
-							<span class="font-mono text-[10px] text-slate-500">diproses otomatis oleh server</span>
+							<span class="font-mono text-[10px] text-slate-500">processed automatically by the server</span>
 						</div>
 						{#if agentStore.whaleSignals.length === 0}
 							<p class="rounded-xl border border-dashed border-slate-800 px-3 py-8 text-center text-[11px] text-slate-500">
-								Belum ada sinyal trading. Sinyal dari webhook Helius atau tombol
-								<strong class="text-slate-300">+ Simulasi Sinyal</strong> akan dianalisa otomatis oleh modul
-								<code class="text-purple-300">smart_money</code>.
+								No trading signals yet. Signals from the Helius webhook or the
+								<strong class="text-slate-300">+ Simulate Signal</strong> button are analyzed automatically by the
+								<code class="text-purple-300">smart_money</code> module.
 							</p>
 						{:else}
 							<div class="max-h-[360px] space-y-2 overflow-y-auto pr-1">
@@ -721,12 +721,12 @@
 															? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
 															: 'border-rose-500/30 bg-rose-500/15 text-rose-300'}"
 													>
-														{sig.side === 'buy' ? 'BELI' : 'JUAL'} {sig.symbol}
+														{sig.side === 'buy' ? 'BUY' : 'SELL'} {sig.symbol}
 													</span>
 													{#if sig.source === 'webhook'}
 														<span class="rounded bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-bold text-sky-300">WEBHOOK</span>
 													{:else if sig.source === 'simulated'}
-														<span class="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold text-slate-400">SIMULASI</span>
+														<span class="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold text-slate-400">SIMULATED</span>
 													{/if}
 													<span class="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold uppercase text-slate-300">
 														{sig.status === 'new' && sig.analysis ? 'analyzed' : sig.status}
@@ -748,7 +748,7 @@
 													disabled={agentStore.analyzingSignalId === sig.id}
 													class="cursor-pointer rounded-md border border-sky-500/40 bg-sky-500/15 px-2 py-1 text-[10px] font-bold text-sky-200 hover:bg-sky-500/25 disabled:opacity-50"
 												>
-													{agentStore.analyzingSignalId === sig.id ? 'Menganalisa...' : sig.analysis ? 'Analisa Ulang' : 'Analisa'}
+													{agentStore.analyzingSignalId === sig.id ? 'Analyzing...' : sig.analysis ? 'Analyze Again' : 'Analyze'}
 												</button>
 												<button
 													onclick={() => {
@@ -757,7 +757,7 @@
 													}}
 													class="cursor-pointer rounded-md border border-purple-500/40 bg-purple-500/15 px-2 py-1 text-[10px] font-bold text-purple-200 hover:bg-purple-500/25"
 												>
-													Verifikasi AI
+													Verify with AI
 												</button>
 											</div>
 										</div>
@@ -784,24 +784,24 @@
 							</div>
 						{/if}
 						<div class="rounded-lg border border-slate-800/70 bg-[#070b11] p-2.5 text-[10px] leading-relaxed text-slate-500">
-							Webhook <code class="text-sky-300">/api/webhooks/whale</code> menerima transaksi trading wallet dari Helius,
-							lalu sinyal masuk antrean dan dianalisa otomatis oleh <code class="text-purple-300">smart_money</code>.
-							Bila Auto-Trade Sinyal Whale aktif, sinyal diteruskan ke debat multi-agen.
+							The <code class="text-sky-300">/api/webhooks/whale</code> webhook receives wallet trading transactions from Helius;
+							the signal then enters the queue and is analyzed automatically by <code class="text-purple-300">smart_money</code>.
+							When Auto-Trade Whale Signals is on, the signal is forwarded to the multi-agent debate.
 						</div>
 					</div>
 				</div>
 			</section>
 		{/if}
 
-		<!-- TAB 3: DISKUSI & EKSEKUSI -->
+		<!-- TAB 3: DISCUSSION & EXECUTION -->
 		{#if activeTab === 'debate'}
 			<div class="grid gap-4 lg:grid-cols-[1.5fr_0.9fr]">
 				<section class="rounded-2xl border border-slate-800/80 bg-[#0b1017] p-4">
 					<div class="mb-4 flex flex-wrap items-center justify-between gap-2">
 						<div>
-							<h2 class="text-sm font-bold text-white">Roundtable Debate Multi-Agen</h2>
+							<h2 class="text-sm font-bold text-white">Multi-Agent Roundtable Debate</h2>
 							<p class="text-[11px] text-slate-400">
-								Round 1 Analis → Round 2 Bull vs Bear → Round 3 Trading Chair → Guardrails
+								Round 1 Analyst → Round 2 Bull vs Bear → Round 3 Trading Chair → Guardrails
 							</p>
 						</div>
 
@@ -832,14 +832,14 @@
 								class="solana-gradient-bg flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3.5 text-xs font-bold text-[#06090e] disabled:opacity-50"
 							>
 								<Play class="h-3.5 w-3.5" />
-								<span>{agentStore.debating ? 'Berdiskusi...' : 'Mulai Diskusi'}</span>
+								<span>{agentStore.debating ? 'Discussing...' : 'Start Discussion'}</span>
 							</button>
 						</div>
 					</div>
 
 					{#if !activeRun}
 						<div class="rounded-xl border border-dashed border-slate-800 px-4 py-12 text-center text-xs text-slate-500">
-							Belum ada sesi diskusi. Pilih pair lalu klik <strong class="text-slate-300">Mulai Diskusi</strong>.
+							No discussion sessions yet. Pick a pair and click <strong class="text-slate-300">Start Discussion</strong>.
 						</div>
 					{:else}
 						<!-- Decision Banner -->
@@ -851,7 +851,7 @@
 									</span>
 									<div>
 										<div class="text-xs font-bold text-white">
-											Confidence {activeRun.decision.confidence}/100 • Alokasi {activeRun.decision.allocationPct.toFixed(1)}%
+											Confidence {activeRun.decision.confidence}/100 • Allocation {activeRun.decision.allocationPct.toFixed(1)}%
 										</div>
 										<div class="font-mono text-[10px] text-slate-400">
 											Trigger: {activeRun.trigger.source} • Playbook v{activeRun.playbookVersion} • {activeRun.source}
@@ -865,13 +865,13 @@
 											onclick={() => agentStore.executeDebateRun(activeRun.runId)}
 											class="cursor-pointer rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-extrabold text-[#06090e] hover:bg-emerald-400"
 										>
-											Eksekusi Paper Trade
+											Execute Paper Trade
 										</button>
 										<button
 											onclick={() => agentStore.dismissDebateRun(activeRun.runId)}
 											class="cursor-pointer rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs text-slate-300 hover:text-white"
 										>
-											Abaikan
+											Dismiss
 										</button>
 									</div>
 								{:else}
@@ -939,13 +939,13 @@
 								{/each}
 							</div>
 						{:else}
-							<p class="text-xs text-slate-500">Checklist guardrails tampil setelah sesi diskusi dijalankan.</p>
+							<p class="text-xs text-slate-500">The guardrail checklist appears after a discussion session runs.</p>
 						{/if}
 					</section>
 
 					<section class="rounded-2xl border border-slate-800/80 bg-[#0b1017] p-4">
 						<h3 class="mb-2.5 text-xs font-bold text-white uppercase">
-							Audit Log Diskusi ({agentStore.debateRuns.length})
+							Discussion Audit Log ({agentStore.debateRuns.length})
 						</h3>
 						<div class="max-h-72 space-y-1.5 overflow-y-auto">
 							{#each agentStore.debateRuns as run (run.runId)}
@@ -962,7 +962,7 @@
 									</span>
 								</div>
 							{:else}
-								<p class="text-xs text-slate-500">Belum ada riwayat diskusi.</p>
+								<p class="text-xs text-slate-500">No discussion history yet.</p>
 							{/each}
 						</div>
 					</section>
@@ -970,19 +970,19 @@
 			</div>
 		{/if}
 
-		<!-- TAB 4: INTROSPEKSI MINGGUAN & PLAYBOOK -->
+		<!-- TAB 4: WEEKLY INTROSPECTION & PLAYBOOK -->
 		{#if activeTab === 'weekly'}
 			<div class="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
 				<section class="rounded-2xl border border-slate-800/80 bg-[#0b1017] p-4">
 					<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
 						<div>
-							<h2 class="text-sm font-bold text-white">Introspeksi Trading 7 Hari (`weekly_retrospective`)</h2>
+							<h2 class="text-sm font-bold text-white">7-Day Trading Introspection (`weekly_retrospective`)</h2>
 							<p class="text-[11px] text-slate-400">
-								Jadwal: {agentStore.automation.weeklyReviewDay}, {agentStore.automation.weeklyReviewHourWib}:00 WIB • Model: <span class="font-mono text-purple-300">{agentStore.moduleConfigs.weekly_retrospective.model}</span>
+								Schedule: {agentStore.automation.weeklyReviewDay}, {agentStore.automation.weeklyReviewHourWib}:00 WIB • Model: <span class="font-mono text-purple-300">{agentStore.moduleConfigs.weekly_retrospective.model}</span>
 								{#if !agentStore.automation.weeklyReviewEnabled}
-									• <span class="text-amber-300">Otomatis nonaktif</span>
+									• <span class="text-amber-300">Automatic disabled</span>
 								{:else if agentStore.nextWeeklyReviewAt}
-									• Berikutnya {formatCountdown(agentStore.nextWeeklyReviewAt)}
+									• Next {formatCountdown(agentStore.nextWeeklyReviewAt)}
 								{/if}
 							</p>
 						</div>
@@ -991,13 +991,13 @@
 							disabled={agentStore.reviewingWeekly}
 							class="solana-gradient-bg cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-bold text-[#06090e] disabled:opacity-50"
 						>
-							{agentStore.reviewingWeekly ? 'Mengevaluasi...' : 'Jalankan Review 7 Hari'}
+							{agentStore.reviewingWeekly ? 'Evaluating...' : 'Run 7-Day Review'}
 						</button>
 					</div>
 
 					{#if agentStore.weeklyReviews.length === 0}
 						<div class="rounded-xl border border-dashed border-slate-800 px-4 py-10 text-center text-xs text-slate-500">
-							Belum ada laporan introspeksi mingguan. Klik <strong class="text-slate-300">Jalankan Review 7 Hari</strong> untuk membuat revisi Playbook.
+							No weekly introspection reports yet. Click <strong class="text-slate-300">Run 7-Day Review</strong> to create a Playbook revision.
 						</div>
 					{:else}
 						<div class="space-y-3">
@@ -1007,7 +1007,7 @@
 										<div>
 											<div class="font-bold text-white">Review {rev.periodLabel}</div>
 											<div class="font-mono text-[10px] text-slate-400">
-												{rev.summary.totalTrades} trade · {rev.summary.totalDebates} debat · WR {rev.summary.winRatePct}% · PnL {formatUsdc(rev.summary.realizedPnlUsd)}
+												{rev.summary.totalTrades} trades · {rev.summary.totalDebates} debates · WR {rev.summary.winRatePct}% · PnL {formatUsdc(rev.summary.realizedPnlUsd)}
 											</div>
 										</div>
 										<span class="rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase {rev.status === 'approved' ? 'bg-emerald-500/15 text-emerald-300' : rev.status === 'rejected' ? 'bg-rose-500/15 text-rose-300' : 'bg-amber-500/15 text-amber-300'}">
@@ -1016,7 +1016,7 @@
 									</div>
 
 									<div class="mt-3 space-y-1.5">
-										<div class="text-[10px] font-bold text-purple-300 uppercase">Kalibrasi Modul AI</div>
+										<div class="text-[10px] font-bold text-purple-300 uppercase">AI Module Calibration</div>
 										{#each rev.agentCalibration as cal (cal.module)}
 											<div class="rounded bg-[#0c121b] px-2.5 py-1.5 text-[11px] text-slate-300">
 												<strong class="text-white">{cal.label}:</strong> {cal.note}
@@ -1025,7 +1025,7 @@
 									</div>
 
 									<div class="mt-3 space-y-1.5">
-										<div class="text-[10px] font-bold text-emerald-300 uppercase">Usulan Aturan Playbook v{rev.proposedPlaybookVersion}</div>
+										<div class="text-[10px] font-bold text-emerald-300 uppercase">Proposed Playbook Rules v{rev.proposedPlaybookVersion}</div>
 										{#each rev.playbookUpdates as up (up.rule)}
 											<div class="rounded bg-[#0c121b] px-2.5 py-1.5 text-[11px] text-slate-300">
 												<span class="font-mono text-[10px] text-sky-400">[{up.targetModule}]</span> {up.rule}
@@ -1035,7 +1035,7 @@
 
 									{#if rev.proposedParameterChanges.length > 0}
 										<div class="mt-3 space-y-1.5">
-											<div class="text-[10px] font-bold text-amber-300 uppercase">Diff Parameter Lunak</div>
+											<div class="text-[10px] font-bold text-amber-300 uppercase">Soft Parameter Diff</div>
 											{#each rev.proposedParameterChanges as p (p.key)}
 												<div class="flex flex-wrap items-center justify-between gap-2 rounded border border-amber-500/20 bg-amber-500/5 px-2.5 py-1.5 text-[11px]">
 													<span class="font-semibold text-white">{p.label}</span>
@@ -1052,13 +1052,13 @@
 												onclick={() => agentStore.approveWeeklyReview(rev.reviewId)}
 												class="cursor-pointer rounded-lg bg-emerald-500 px-3 py-1.5 text-[11px] font-extrabold text-[#06090e] hover:bg-emerald-400"
 											>
-												Setujui & Aktifkan Playbook
+												Approve & Activate Playbook
 											</button>
 											<button
 												onclick={() => agentStore.rejectWeeklyReview(rev.reviewId)}
 												class="cursor-pointer rounded-lg border border-slate-700 px-3 py-1.5 text-[11px] text-slate-300 hover:text-white"
 											>
-												Tolak
+												Reject
 											</button>
 										</div>
 									{/if}
@@ -1072,7 +1072,7 @@
 				<section class="rounded-2xl border border-slate-800/80 bg-[#0b1017] p-4">
 					<h3 class="mb-3 flex items-center gap-1.5 text-sm font-bold text-white">
 						<RotateCcw class="h-4 w-4 text-purple-400" />
-						Riwayat Playbook & Rollback
+						Playbook History & Rollback
 					</h3>
 					<div class="space-y-2.5">
 						{#each agentStore.playbooks as pb (pb.version)}
@@ -1080,7 +1080,7 @@
 								<div class="flex items-center justify-between">
 									<span class="font-mono text-xs font-extrabold text-white">Playbook v{pb.version}</span>
 									{#if pb.version === agentStore.activePlaybookVersion}
-										<span class="rounded bg-emerald-500/15 px-2 py-0.5 text-[9px] font-bold text-emerald-300 uppercase">Aktif</span>
+										<span class="rounded bg-emerald-500/15 px-2 py-0.5 text-[9px] font-bold text-emerald-300 uppercase">Active</span>
 									{:else}
 										<button
 											onclick={() => agentStore.rollbackPlaybook(pb.version)}
@@ -1091,7 +1091,7 @@
 									{/if}
 								</div>
 								<p class="mt-1 text-[11px] text-slate-400">{pb.note}</p>
-								<div class="mt-2 text-[10px] text-slate-500">{pb.rules.length} aturan aktif diinjeksikan ke prompt agen.</div>
+								<div class="mt-2 text-[10px] text-slate-500">{pb.rules.length} active rules are injected into the agent prompts.</div>
 							</div>
 						{/each}
 					</div>
@@ -1099,27 +1099,27 @@
 			</div>
 		{/if}
 
-		<!-- TAB 5: MODEL OPENROUTER & GUARDRAILS -->
+		<!-- TAB 5: OPENROUTER MODELS & GUARDRAILS -->
 		{#if activeTab === 'settings'}
 			<div class="grid gap-4 lg:grid-cols-[1.5fr_0.9fr]">
 				<!-- Per-Module Model Routing -->
 				<section class="rounded-2xl border border-slate-800/80 bg-[#0b1017] p-4">
 					<div class="mb-3 flex flex-wrap items-start justify-between gap-2">
 						<div>
-							<h2 class="text-sm font-bold text-white">Routing Model OpenRouter (10 Modul AI)</h2>
+							<h2 class="text-sm font-bold text-white">OpenRouter Model Routing (10 AI Modules)</h2>
 							<p class="mt-0.5 text-[11px] text-slate-400">
-								Katalog: <span class="font-semibold text-slate-200">{agentStore.availableModels.length} model</span>
+								Catalog: <span class="font-semibold text-slate-200">{agentStore.availableModels.length} models</span>
 								<span class="text-slate-600">·</span>
 								{agentStore.modelsSource === 'live'
-									? 'OpenRouter API (cache 30 menit)'
-									: 'daftar fallback lokal'}
+									? 'OpenRouter API (30-minute cache)'
+									: 'local fallback list'}
 								{#if agentStore.modelsUpdatedAt}
 									<span class="text-slate-600">·</span>
-									diperbarui {formatTimeAgo(agentStore.modelsUpdatedAt)}
+									updated {formatTimeAgo(agentStore.modelsUpdatedAt)}
 								{/if}
 								{#if agentStore.modelsStale}
 									<span class="text-slate-600">·</span>
-									<span class="text-amber-400">gagal refresh, memakai cache terakhir</span>
+									<span class="text-amber-400">refresh failed, using the last cache</span>
 								{/if}
 							</p>
 						</div>
@@ -1128,19 +1128,19 @@
 								type="button"
 								onclick={() => agentStore.fetchModels(true)}
 								disabled={agentStore.modelsRefreshing}
-								title="Ambil ulang daftar model terbaru dari OpenRouter API"
+								title="Fetch the latest model list from the OpenRouter API again"
 								class="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/60 px-2.5 py-1 text-[11px] font-bold text-slate-300 transition hover:border-purple-500/45 hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
 							>
 								<RefreshCw
 									class="h-3 w-3 {agentStore.modelsRefreshing ? 'animate-spin text-emerald-400' : ''}"
 								/>
-								<span>{agentStore.modelsRefreshing ? 'Memuat...' : 'Refresh katalog'}</span>
+								<span>{agentStore.modelsRefreshing ? 'Loading...' : 'Refresh catalog'}</span>
 							</button>
-							{#each ['hemat', 'seimbang', 'pro'] as preset (preset)}
+							{#each ['economy', 'balanced', 'pro'] as preset (preset)}
 								<button
 									type="button"
-									onclick={() => agentStore.applyPreset(preset as Exclude<RoutingPreset, 'kustom'>)}
-									title="Terapkan preset {preset} memakai model dari katalog terkini"
+									onclick={() => agentStore.applyPreset(preset as Exclude<RoutingPreset, 'custom'>)}
+									title="Apply the {preset} preset using models from the current catalog"
 									class="cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold capitalize transition {agentStore.routingPreset === preset
 										? 'bg-purple-500/25 text-purple-200 ring-1 ring-purple-500/50'
 										: 'bg-slate-800 text-slate-400 hover:text-white'}"
@@ -1152,8 +1152,8 @@
 					</div>
 
 					<p class="mb-3 text-[10px] text-slate-500">
-						Klik kolom Model Utama atau Fallback untuk membuka daftar model yang dapat dicari (nama, provider,
-						atau ID). Preset hemat/seimbang/pro otomatis memilih model yang tersedia di katalog terkini.
+						Click the Primary Model or Fallback field to open the searchable model list (name, provider,
+						or ID). The economy/balanced/pro presets automatically pick available models from the current catalog.
 					</p>
 
 					<div class="space-y-2">
@@ -1168,7 +1168,7 @@
 								</div>
 
 								<div>
-									<label for="m-{mod.id}" class="mb-0.5 block text-[9px] text-slate-500 uppercase">Model Utama</label>
+									<label for="m-{mod.id}" class="mb-0.5 block text-[9px] text-slate-500 uppercase">Primary Model</label>
 									<ModelSelect
 										id="m-{mod.id}"
 										value={agentStore.moduleConfigs[mod.id].model}
@@ -1211,13 +1211,13 @@
 					<div>
 						<h3 class="mb-2.5 flex items-center gap-1.5 text-xs font-bold text-white uppercase">
 							<ShieldAlert class="h-4 w-4 text-amber-400" />
-							Guardrails & Otomatisasi
+							Guardrails & Automation
 						</h3>
 						<div class="space-y-2.5 text-xs">
 							<label class="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#080d14] p-2.5">
 								<span>
-									<span class="block text-slate-300">Discovery Otomatis (saat Auto-Trader ON)</span>
-									<span class="block text-[10px] text-slate-500">Cari peluang berkala selama slot posisi masih tersedia</span>
+									<span class="block text-slate-300">Automatic Discovery (while Auto-Trader is ON)</span>
+									<span class="block text-[10px] text-slate-500">Search for opportunities periodically while position slots are available</span>
 								</span>
 								<input
 									type="checkbox"
@@ -1228,7 +1228,7 @@
 							</label>
 
 							<div class="rounded-lg border border-slate-800 bg-[#080d14] p-2.5">
-								<label for="d-intensity" class="mb-1 block text-[10px] text-slate-500 uppercase">Intensitas Pencarian Peluang</label>
+								<label for="d-intensity" class="mb-1 block text-[10px] text-slate-500 uppercase">Opportunity Search Intensity</label>
 								<select
 									id="d-intensity"
 									value={agentStore.automation.discoveryIntensity}
@@ -1241,7 +1241,7 @@
 								</select>
 								{#if agentStore.automation.discoveryIntensity === 'custom'}
 									<div class="mt-2">
-										<label for="d-interval" class="mb-1 block text-[10px] text-slate-500">Interval Kustom (menit, 5–1440)</label>
+										<label for="d-interval" class="mb-1 block text-[10px] text-slate-500">Custom Interval (minutes, 5–1440)</label>
 										<input
 											id="d-interval"
 											type="number"
@@ -1254,13 +1254,13 @@
 									</div>
 								{:else}
 									<p class="mt-1.5 text-[10px] text-slate-500">
-										Interval efektif: <span class="font-mono text-emerald-300">{agentStore.discoveryIntervalMinutes} menit</span>
+										Effective interval: <span class="font-mono text-emerald-300">{agentStore.discoveryIntervalMinutes} minutes</span>
 									</p>
 								{/if}
 							</div>
 
 							<div>
-								<label for="d-score" class="mb-1 block text-[10px] text-slate-500">Min Skor Peluang (auto-debate)</label>
+								<label for="d-score" class="mb-1 block text-[10px] text-slate-500">Min Opportunity Score (auto-debate)</label>
 								<input
 									id="d-score"
 									type="number"
@@ -1273,7 +1273,7 @@
 							</div>
 
 							<label class="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#080d14] p-2.5">
-								<span class="text-slate-300">Auto-Debate Hasil Scanner</span>
+								<span class="text-slate-300">Auto-Debate Scanner Results</span>
 								<input
 									type="checkbox"
 									bind:checked={agentStore.automation.autoDebateScanner}
@@ -1282,7 +1282,7 @@
 								/>
 							</label>
 							<label class="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#080d14] p-2.5">
-								<span class="text-slate-300">Auto-Trade Sinyal Whale</span>
+								<span class="text-slate-300">Auto-Trade Whale Signals</span>
 								<input
 									type="checkbox"
 									bind:checked={agentStore.automation.autoTradeWhaleSignals}
@@ -1291,7 +1291,7 @@
 								/>
 							</label>
 							<label class="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#080d14] p-2.5">
-								<span class="text-slate-300">Whale Scrapper Otomatis (100 wallet / 3 hari)</span>
+								<span class="text-slate-300">Automatic Whale Scrapper (100 wallets / 3 days)</span>
 								<input
 									type="checkbox"
 									bind:checked={agentStore.automation.whaleScraperEnabled}
@@ -1312,7 +1312,7 @@
 									/>
 								</div>
 								<div>
-									<label for="g-pos" class="mb-1 block text-[10px] text-slate-500">Max Posisi (%)</label>
+									<label for="g-pos" class="mb-1 block text-[10px] text-slate-500">Max Position (%)</label>
 									<input
 										id="g-pos"
 										type="number"
@@ -1322,8 +1322,8 @@
 									/>
 								</div>
 								<div>
-									<label for="g-maxpos" class="mb-1 block text-[10px] text-slate-500" title="maxConcurrentPositions — batas jumlah posisi terbuka simultan">
-										Max Posisi Terbuka (jumlah)
+									<label for="g-maxpos" class="mb-1 block text-[10px] text-slate-500" title="maxConcurrentPositions — limit on simultaneous open positions">
+										Max Open Positions (count)
 									</label>
 									<input
 										id="g-maxpos"
@@ -1374,7 +1374,7 @@
 									/>
 								</div>
 								<div>
-									<label for="g-budget" class="mb-1 block text-[10px] text-slate-500">Budget LLM / Hari ($)</label>
+									<label for="g-budget" class="mb-1 block text-[10px] text-slate-500">Daily LLM Budget ($)</label>
 									<input
 										id="g-budget"
 										type="number"
@@ -1388,8 +1388,8 @@
 
 							<label class="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#080d14] p-2.5">
 								<span>
-									<span class="block text-slate-300">Introspeksi Mingguan Otomatis</span>
-									<span class="block text-[10px] text-slate-500">Dijalankan cron server sesuai jadwal di bawah</span>
+									<span class="block text-slate-300">Automatic Weekly Introspection</span>
+									<span class="block text-[10px] text-slate-500">Run by the server cron on the schedule below</span>
 								</span>
 								<input
 									type="checkbox"
@@ -1401,7 +1401,7 @@
 
 							<div class="grid grid-cols-2 gap-2">
 								<div>
-									<label for="w-day" class="mb-1 block text-[10px] text-slate-500">Hari Review Mingguan</label>
+									<label for="w-day" class="mb-1 block text-[10px] text-slate-500">Weekly Review Day</label>
 									<select
 										id="w-day"
 										value={agentStore.automation.weeklyReviewDay}
@@ -1414,7 +1414,7 @@
 									</select>
 								</div>
 								<div>
-									<label for="w-hour" class="mb-1 block text-[10px] text-slate-500">Jam (WIB, 0–23)</label>
+									<label for="w-hour" class="mb-1 block text-[10px] text-slate-500">Hour (WIB, 0–23)</label>
 									<input
 										id="w-hour"
 										type="number"
@@ -1432,29 +1432,29 @@
 							</div>
 
 							<div>
-								<label for="w-mode" class="mb-1 block text-[10px] text-slate-500">Mode Revisi Mingguan</label>
+								<label for="w-mode" class="mb-1 block text-[10px] text-slate-500">Weekly Revision Mode</label>
 								<select
 									id="w-mode"
 									bind:value={agentStore.automation.weeklyApplyMode}
 									onchange={() => agentStore.save()}
 									class="h-8 w-full rounded-lg border border-slate-800 bg-[#06090e] px-2 text-xs text-white"
 								>
-									<option value="review-and-approve">Review & Approve (Disarankan)</option>
-									<option value="auto-apply-bounded">Auto-Apply dalam Batas Aman</option>
+									<option value="review-and-approve">Review & Approve (Recommended)</option>
+<option value="auto-apply-bounded">Auto-Apply Within Safe Bounds</option>
 								</select>
 							</div>
 						</div>
 					</div>
 
 					<div class="rounded-lg border border-slate-800/80 bg-[#070b11] p-3 text-[11px] leading-relaxed text-slate-400">
-						Isi <code class="text-purple-300">OPENROUTER_API_KEY</code>, opsional <code class="text-purple-300">SOLANA_RPC_URL</code>,
-						<code class="text-purple-300">HELIUS_API_KEY</code> + <code class="text-purple-300">WHALE_WEBHOOK_SECRET</code> (webhook trading wallet),
-						dan <code class="text-purple-300">PUBLIC_APP_URL</code> (domain publik HTTPS untuk pendaftaran webhook Helius) pada file
-						<code class="text-slate-200">.env</code> di server.
-						Setiap aksi AI (scan, analisa wallet, analisa sinyal whale, debat, review mingguan) dihitung sebagai 1 aksi terhadap kuota harian Anda yang diatur Admin Master di Panel Admin.
-						Auto-Trader, discovery berkala, Whale Scrapper, order limit, sinkronisasi webhook whale, dan review mingguan kini berjalan di
-						<strong class="text-slate-300">server (scheduler internal + endpoint cron <code class="text-purple-300">/api/cron/automation</code>)</strong>
-						sehingga tetap berjalan tanpa membuka aplikasi di browser. Isi <code class="text-purple-300">CRON_SECRET</code> bila ingin memicu cron dari luar.
+						Set <code class="text-purple-300">OPENROUTER_API_KEY</code>, optionally <code class="text-purple-300">SOLANA_RPC_URL</code>,
+						<code class="text-purple-300">HELIUS_API_KEY</code> + <code class="text-purple-300">WHALE_WEBHOOK_SECRET</code> (wallet trading webhook),
+						and <code class="text-purple-300">PUBLIC_APP_URL</code> (public HTTPS domain for Helius webhook registration) in the server
+						<code class="text-slate-200">.env</code> file.
+						Each AI action (scan, wallet analysis, whale signal analysis, debate, weekly review) counts as 1 action against your daily quota, which the Master Admin sets in the Admin Panel.
+						Auto-Trader, periodic discovery, the Whale Scrapper, limit orders, whale webhook processing, and the weekly review now run on the
+						<strong class="text-slate-300">server (internal scheduler + cron endpoint <code class="text-purple-300">/api/cron/automation</code>)</strong>
+						so they keep running without opening the app in a browser. Set <code class="text-purple-300">CRON_SECRET</code> if you want to trigger the cron from outside.
 					</div>
 				</section>
 			</div>

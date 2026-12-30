@@ -41,31 +41,31 @@
 
 		const cleanEmail = email.trim();
 		if (!cleanEmail) {
-			error = 'Email wajib diisi.';
+			error = 'Email is required.';
 			return;
 		}
 
 		if (mode === 'reset') {
 			const result = await authStore.sendPasswordReset(cleanEmail);
 			if (result.ok) {
-				info = `Link reset kata sandi telah dikirim ke ${cleanEmail}. Periksa kotak masuk atau folder spam.`;
+				info = `A password reset link has been sent to ${cleanEmail}. Check your inbox or spam folder.`;
 			} else {
-				error = result.error ?? 'Gagal mengirim email reset kata sandi.';
+				error = result.error ?? 'Failed to send the password reset email.';
 			}
 			return;
 		}
 
 		if (!password) {
-			error = 'Kata sandi wajib diisi.';
+			error = 'Password is required.';
 			return;
 		}
 		if (mode === 'register') {
 			if (!name.trim()) {
-				error = 'Nama tampilan wajib diisi.';
+				error = 'Display name is required.';
 				return;
 			}
 			if (password.length < 6) {
-				error = 'Kata sandi minimal 6 karakter.';
+				error = 'Password must be at least 6 characters.';
 				return;
 			}
 		}
@@ -75,7 +75,7 @@
 				? await authStore.signIn(cleanEmail, password)
 				: await authStore.signUp(name, cleanEmail, password);
 		if (!result.ok) {
-			error = result.error ?? 'Autentikasi gagal. Silakan coba lagi.';
+			error = result.error ?? 'Authentication failed. Please try again.';
 		}
 	}
 
@@ -84,7 +84,7 @@
 		info = null;
 		const result = await authStore.signInWithGoogle();
 		if (!result.ok) {
-			error = result.error ?? 'Login dengan Google gagal.';
+			error = result.error ?? 'Sign-in with Google failed.';
 		}
 	}
 </script>
@@ -125,14 +125,14 @@
 					class="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[10px] font-bold tracking-wider text-amber-300 uppercase"
 				>
 					<Lock class="h-3 w-3" />
-					Akses Terbatas
+					Restricted Access
 				</span>
 				<h1 class="mt-3 text-xl font-extrabold tracking-tight text-white sm:text-2xl">
-					Terminal trading Solana dengan <span class="solana-gradient-text">akses terkendali</span>
+					A Solana trading terminal with <span class="solana-gradient-text">controlled access</span>
 				</h1>
 				<p class="mt-2 text-xs leading-relaxed text-slate-400">
-					Masuk dengan akun Firebase Anda. Akun baru perlu disetujui Admin Master sebelum dapat
-					menggunakan terminal dan AI Trading Room.
+					Sign in with your Firebase account. New accounts must be approved by the Master Admin
+					before using the terminal and the AI Trading Room.
 				</p>
 
 				<ul class="mt-5 hidden space-y-2.5 lg:block">
@@ -140,19 +140,19 @@
 						<span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-800 bg-[#0d131c]">
 							<LineChart class="h-3.5 w-3.5 text-emerald-400" />
 						</span>
-						Pasar &amp; grafik candlestick Solana real-time dalam Mode Paper Trading
+						Real-time Solana markets &amp; candlestick charts in Paper Trading Mode
 					</li>
 					<li class="flex items-center gap-2.5 text-xs text-slate-300">
 						<span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-800 bg-[#0d131c]">
 							<Bot class="h-3.5 w-3.5 text-purple-300" />
 						</span>
-						AI Trading Room dengan 10 modul OpenRouter &amp; guardrails risiko
+						AI Trading Room with 10 OpenRouter modules &amp; risk guardrails
 					</li>
 					<li class="flex items-center gap-2.5 text-xs text-slate-300">
 						<span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-800 bg-[#0d131c]">
 							<ShieldCheck class="h-3.5 w-3.5 text-sky-400" />
 						</span>
-						Persetujuan pengguna &amp; limit kuota AI harian oleh Admin Master
+						User approval &amp; daily AI quota limits controlled by the Master Admin
 					</li>
 				</ul>
 			</div>
@@ -161,13 +161,13 @@
 				<button
 					type="button"
 					onclick={openChangelog}
-					title="Lihat versi & changelog aplikasi"
+					title="Open the app version & changelog"
 					class="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-800 bg-[#0d131c] px-2.5 py-1.5 font-mono text-[11px] font-bold text-slate-300 transition hover:border-purple-500/45 hover:text-white"
 				>
 					<History class="h-3.5 w-3.5 text-purple-300" />
 					v{APP_VERSION}
 				</button>
-				<span class="text-[10px] text-slate-500">Mode Paper Trading • Tanpa dana asli</span>
+				<span class="text-[10px] text-slate-500">Paper Trading Mode • No real funds</span>
 			</div>
 		</div>
 
@@ -177,10 +177,10 @@
 				<div class="mb-5">
 					<div class="flex items-center gap-2">
 						<KeyRound class="h-4 w-4 text-purple-300" />
-						<h2 class="text-base font-extrabold text-white">Reset Kata Sandi</h2>
+						<h2 class="text-base font-extrabold text-white">Reset Password</h2>
 					</div>
 					<p class="mt-1 text-xs text-slate-400">
-						Masukkan email terdaftar. Kami akan mengirim tautan untuk mengatur ulang kata sandi.
+						Enter your registered email. We will send you a link to reset your password.
 					</p>
 				</div>
 			{:else}
@@ -192,7 +192,7 @@
 							? 'bg-[#151e2c] text-white shadow ring-1 ring-purple-500/35'
 							: 'text-slate-400 hover:text-slate-200'}"
 					>
-						Masuk
+						Sign in
 					</button>
 					<button
 						type="button"
@@ -201,17 +201,17 @@
 							? 'bg-[#151e2c] text-white shadow ring-1 ring-purple-500/35'
 							: 'text-slate-400 hover:text-slate-200'}"
 					>
-						Daftar
+						Register
 					</button>
 				</div>
 				<div class="mb-5">
 					<h2 class="text-base font-extrabold text-white">
-						{mode === 'login' ? 'Masuk ke akun Anda' : 'Buat akun baru'}
+						{mode === 'login' ? 'Sign in to your account' : 'Create a new account'}
 					</h2>
 					<p class="mt-1 text-xs text-slate-400">
 						{mode === 'login'
-							? 'Gunakan email & kata sandi yang terdaftar di Firebase Authentication.'
-							: 'Pengguna pertama yang mendaftar otomatis menjadi Admin Master.'}
+							? 'Use the email & password registered in Firebase Authentication.'
+							: 'The first user who registers automatically becomes the Master Admin.'}
 					</p>
 				</div>
 			{/if}
@@ -220,7 +220,7 @@
 				{#if mode === 'register'}
 					<div>
 						<label for="auth-name" class="mb-1 block text-[11px] font-semibold text-slate-300">
-							Nama Tampilan
+							Display Name
 						</label>
 						<div class="relative">
 							<UserRound class="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
@@ -229,7 +229,7 @@
 								type="text"
 								bind:value={name}
 								autocomplete="name"
-								placeholder="Contoh: Budi Trader"
+								placeholder="e.g. Alex Trader"
 								class="h-10 w-full rounded-xl border border-slate-800 bg-[#06090e] pr-3 pl-9 text-xs text-slate-100 placeholder:text-slate-600 focus:border-purple-500/60 focus:outline-none"
 							/>
 						</div>
@@ -247,7 +247,7 @@
 							type="email"
 							bind:value={email}
 							autocomplete="email"
-							placeholder="nama@email.com"
+							placeholder="name@email.com"
 							class="h-10 w-full rounded-xl border border-slate-800 bg-[#06090e] pr-3 pl-9 text-xs text-slate-100 placeholder:text-slate-600 focus:border-purple-500/60 focus:outline-none"
 						/>
 					</div>
@@ -257,7 +257,7 @@
 					<div>
 						<div class="mb-1 flex items-center justify-between">
 							<label for="auth-password" class="block text-[11px] font-semibold text-slate-300">
-								Kata Sandi
+								Password
 							</label>
 							{#if mode === 'login'}
 								<button
@@ -265,7 +265,7 @@
 									onclick={() => switchMode('reset')}
 									class="cursor-pointer text-[10px] font-semibold text-purple-300 hover:text-purple-200"
 								>
-									Lupa kata sandi?
+									Forgot password?
 								</button>
 							{/if}
 						</div>
@@ -276,7 +276,7 @@
 								type="password"
 								bind:value={password}
 								autocomplete={mode === 'login' ? 'current-password' : 'new-password'}
-								placeholder={mode === 'login' ? '••••••••' : 'Minimal 6 karakter'}
+								placeholder={mode === 'login' ? '••••••••' : 'At least 6 characters'}
 								class="h-10 w-full rounded-xl border border-slate-800 bg-[#06090e] pr-3 pl-9 text-xs text-slate-100 placeholder:text-slate-600 focus:border-purple-500/60 focus:outline-none"
 							/>
 						</div>
@@ -310,16 +310,16 @@
 				>
 					{#if authStore.actionPending}
 						<LoaderCircle class="h-4 w-4 animate-spin" />
-						<span>Memproses...</span>
+						<span>Processing...</span>
 					{:else if mode === 'login'}
 						<Lock class="h-3.5 w-3.5" strokeWidth={2.6} />
-						<span>Masuk</span>
+						<span>Sign in</span>
 					{:else if mode === 'register'}
 						<UserPlus class="h-3.5 w-3.5" strokeWidth={2.6} />
-						<span>Daftar Sekarang</span>
+						<span>Register Now</span>
 					{:else}
 						<KeyRound class="h-3.5 w-3.5" strokeWidth={2.6} />
-						<span>Kirim Link Reset</span>
+						<span>Send Reset Link</span>
 					{/if}
 				</button>
 
@@ -330,12 +330,12 @@
 						class="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-[#0d131c] py-2.5 text-[11px] font-semibold text-slate-300 transition hover:border-slate-700 hover:text-white"
 					>
 						<ArrowLeft class="h-3.5 w-3.5" />
-						Kembali ke halaman masuk
+						Back to sign in
 					</button>
 				{:else}
 					<div class="flex items-center gap-3 py-0.5">
 						<span class="h-px flex-1 bg-slate-800"></span>
-						<span class="text-[10px] font-medium tracking-wider text-slate-500 uppercase">atau</span>
+						<span class="text-[10px] font-medium tracking-wider text-slate-500 uppercase">or</span>
 						<span class="h-px flex-1 bg-slate-800"></span>
 					</div>
 
@@ -363,7 +363,7 @@
 								d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1A11 11 0 0 0 2.18 7.05l3.66 2.84C6.71 7.31 9.14 5.38 12 5.38Z"
 							/>
 						</svg>
-						<span>Lanjutkan dengan Google</span>
+						<span>Continue with Google</span>
 					</button>
 				{/if}
 			</form>
@@ -373,9 +373,9 @@
 			>
 				<ShieldCheck class="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
 				<span>
-					Aplikasi ini <strong class="text-slate-200">tertutup untuk umum</strong>. Akun baru berstatus
-					<strong class="text-amber-300">menunggu persetujuan</strong> Admin Master. Pengguna pertama
-					yang masuk otomatis menjadi <strong class="text-purple-300">Admin Master</strong>.
+					This app is <strong class="text-slate-200">closed to the public</strong>. New accounts start
+					<strong class="text-amber-300">waiting for approval</strong> from the Master Admin. The first
+					user who signs in automatically becomes the <strong class="text-purple-300">Master Admin</strong>.
 				</span>
 			</div>
 		</div>

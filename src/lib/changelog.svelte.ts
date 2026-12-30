@@ -1,4 +1,4 @@
-/** State global modal Versi & Changelog (dipasang di root layout). */
+/** Global Version & Changelog modal state (mounted in the root layout). */
 export const changelogModal = $state({ open: false });
 
 export function openChangelog() {

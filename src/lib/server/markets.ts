@@ -1,5 +1,5 @@
 import { INITIAL_TOKENS } from '#lib/tokens.ts';
-import type { SolanaToken, TokenCategory } from '#lib/types.ts';
+import { normalizeTokenCategory, type SolanaToken, type TokenCategory } from '#lib/types.ts';
 
 interface JupiterToken {
 	id?: string;
@@ -34,7 +34,7 @@ const MARKETS_TTL_MS = 60 * 1000;
 const MARKETS_FAILURE_RETRY_MS = 20 * 1000;
 const MARKETS_FETCH_TIMEOUT_MS = 12_000;
 
-/** Tag Jupiter untuk token saham/RWA tokenized — bukan koin kripto pasar Solana. */
+/** Jupiter tags for tokenized stock/RWA tokens — not Solana market crypto coins. */
 const RWA_TAGS = new Set([
 	'stocks',
 	'xstocks',
@@ -94,15 +94,15 @@ function accentFor(mint: string): string {
 }
 
 function categorize(tags: Set<string>, legacy?: SolanaToken): TokenCategory {
-	if (legacy) return legacy.category;
+	if (legacy) return normalizeTokenCategory(legacy.category) ?? 'Other';
 	if (tags.has('stable')) return 'Stable';
 	if (tags.has('meme')) return 'Meme';
 	if (tags.has('defi') || tags.has('lst')) return 'DeFi';
 	if (tags.has('major')) return 'L1';
-	return 'Lainnya';
+	return 'Other';
 }
 
-/** Jupiter tidak menyediakan high/low 24j; perkirakan dari harga & perubahan 24j. */
+/** Jupiter does not provide 24h high/low; estimate them from the price and 24h change. */
 function deriveHighLow(price: number, change24h: number): { high24h: number; low24h: number } {
 	const change = Number.isFinite(change24h) ? Math.max(-95, Math.min(500, change24h)) : 0;
 	const previous = price / (1 + change / 100);
@@ -178,8 +178,8 @@ function buildTokens(raw: JupiterToken[]): SolanaToken[] {
 		});
 	}
 
-	// Simbol dipakai sebagai identitas di seluruh state trading; pertahankan satu token per simbol
-	// (prioritaskan token legacy yang dikenal, lalu market cap & likuiditas terbesar).
+	// Symbols are the identity across the trading state; keep one token per symbol
+	// (prefer known legacy tokens, then the largest market cap and liquidity).
 	candidates.sort(
 		(a, b) =>
 			Number(b.legacy) - Number(a.legacy) ||
@@ -192,7 +192,7 @@ function buildTokens(raw: JupiterToken[]): SolanaToken[] {
 		if (!bySymbol.has(candidate.token.symbol)) bySymbol.set(candidate.token.symbol, candidate.token);
 	}
 
-	// Pastikan token legacy tetap tersedia meskipun tidak muncul di respons Jupiter.
+	// Keep legacy tokens available even when they do not appear in the Jupiter response.
 	for (const legacy of INITIAL_TOKENS) {
 		if (!bySymbol.has(legacy.symbol)) {
 			bySymbol.set(legacy.symbol, { ...legacy, lastDirection: 'flat' });

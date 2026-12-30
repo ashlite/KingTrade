@@ -8,6 +8,7 @@ import {
 	ROUTING_PRESETS,
 	WHALE_SCRAPER_INTERVAL_MS,
 	WHALE_SCRAPER_WALLET_LIMIT,
+	normalizeReviewDay,
 	resolveDiscoveryIntervalMinutes
 } from '#lib/agent/defaults.ts';
 import type {
@@ -203,7 +204,7 @@ function computeWeeklyDueAt(
 		return storedNext !== null ? Math.max(computed, storedNext) : computed;
 	}
 	if (storedNext !== null) return storedNext;
-	// Belum pernah dijadwalkan: jadwalkan mulai kemunculan berikutnya (bukan langsung jalan).
+	// Never scheduled before: schedule the next occurrence (do not run immediately).
 	return nextWeeklyOccurrence(now, automation.weeklyReviewDay, automation.weeklyReviewHourWib);
 }
 
@@ -230,9 +231,8 @@ function normalizeAutomation(raw: unknown): AutomationConfig {
 	merged.weeklyReviewHourWib = Math.round(
 		clampNumber(merged.weeklyReviewHourWib, 0, 23, DEFAULT_AUTOMATION.weeklyReviewHourWib)
 	);
-	if (typeof merged.weeklyReviewDay !== 'string' || !merged.weeklyReviewDay.trim()) {
-		merged.weeklyReviewDay = DEFAULT_AUTOMATION.weeklyReviewDay;
-	}
+	merged.weeklyReviewDay =
+		normalizeReviewDay(merged.weeklyReviewDay) ?? DEFAULT_AUTOMATION.weeklyReviewDay;
 	if (merged.executionMode !== 'advisory' && merged.executionMode !== 'semi-auto' && merged.executionMode !== 'auto-paper') {
 		merged.executionMode = DEFAULT_AUTOMATION.executionMode;
 	}
@@ -268,7 +268,7 @@ function normalizeModuleConfigs(raw: unknown): Record<AgentModuleId, ModuleModel
 	const stored = raw && typeof raw === 'object' ? (raw as Partial<Record<AgentModuleId, ModuleModelConfig>>) : {};
 	const result = {} as Record<AgentModuleId, ModuleModelConfig>;
 	for (const mod of AGENT_MODULES) {
-		const base = ROUTING_PRESETS.seimbang[mod.id];
+		const base = ROUTING_PRESETS.balanced[mod.id];
 		const custom = stored[mod.id];
 		result[mod.id] = {
 			model: typeof custom?.model === 'string' && custom.model ? custom.model : base.model,
@@ -419,7 +419,7 @@ function fillLimitOrder(trading: TradingState, order: OpenOrder, token: SolanaTo
 			realizedPnl
 		});
 	}
-	// token di sini dipakai untuk memastikan simbol valid sebelum fill (harga trigger tetap acuan).
+	// The token parameter confirms the symbol is valid before the fill (the trigger price is still the reference).
 	void token;
 }
 
@@ -612,7 +612,7 @@ function applyWeeklyReviewApproval(agent: AgentState, guardrails: GuardrailsConf
 	const newPlaybook: PlaybookVersion = {
 		version: nextVer,
 		createdAt: Date.now(),
-		note: `Revisi otomatis dari introspeksi ${rev.periodLabel}`,
+		note: `Automatic revision from the ${rev.periodLabel} introspection`,
 		rules: mergedRules
 	};
 
@@ -685,7 +685,7 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 	let agentDirty = false;
 	let tradingDirty = false;
 
-	// Hydrate/normalize konfigurasi agen di memori. Perubahan hanya ditulis bila ada aksi otomasi.
+	// Hydrate/normalize the agent configuration in memory. Changes are only written when automation acts.
 	let automation: AutomationConfig = normalizeAutomation(agent?.automation);
 	let guardrails: GuardrailsConfig = normalizeGuardrails(agent?.guardrails);
 	let moduleConfigs = normalizeModuleConfigs(agent?.moduleConfigs);
@@ -736,14 +736,14 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 		agentDirty = true;
 	};
 
-	// Buka kembali pause kuota yang sudah lewat 00:00 WIB.
+	// Lift the quota pause once 00:00 WIB has passed.
 	if (agent && typeof agent.discoveryPausedUntil === 'number' && now >= agent.discoveryPausedUntil) {
 		agent.discoveryPausedUntil = null;
 		agentDirty = true;
 	}
 
 	// ---------------------------------------------------------------------
-	// 1) Order limit paper trading diproses di server (tanpa LLM).
+	// 1) Paper trading limit orders are processed on the server (no LLM).
 	// ---------------------------------------------------------------------
 	if (trading.openOrders.length > 0) {
 		const tokenMap = await getTokenMap();
@@ -763,7 +763,7 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 	}
 
 	// ---------------------------------------------------------------------
-	// 2) Whale Scrapper otomatis tiap 3 hari (tanpa LLM).
+	// 2) Automatic Whale Scrapper every 3 days (no LLM).
 	// ---------------------------------------------------------------------
 	const scraperState = normalizeScraperState(agent.scraperState);
 	if (automation.whaleScraperEnabled) {
@@ -827,7 +827,7 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 				actions.push(`whale-scraper:${scraped.positionsUpdated}`);
 			} catch (error) {
 				const message =
-					error instanceof Error ? error.message : 'Whale Scrapper gagal dijalankan.';
+					error instanceof Error ? error.message : 'The Whale Scrapper failed to run.';
 				agent.scraperState = {
 					...scraperState,
 					lastRunStatus: 'error',
@@ -844,7 +844,7 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 	}
 
 	// ---------------------------------------------------------------------
-	// 3) Inbox webhook whale: analisa smart_money + opsional debat/auto-paper.
+	// 3) Whale webhook inbox: smart_money analysis + optional debate/auto-paper.
 	// ---------------------------------------------------------------------
 	const isQuotaPaused = () =>
 		typeof agent.discoveryPausedUntil === 'number' && agent.discoveryPausedUntil > Date.now();
@@ -914,7 +914,7 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 
 				if (!analyzeResult.ok) {
 					if (isQuotaCode(analyzeResult.code)) {
-						// Batalkan ingestion agar sinyal dicoba lagi setelah kuota reset.
+						// Undo ingestion so the signal is retried after the quota reset.
 						agent.whaleSignals = (agent.whaleSignals ?? []).filter(
 							(item) => item.id !== signal.id
 						);
@@ -940,7 +940,7 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 				}
 				actions.push(`whale-analyze:${signal.symbol}`);
 
-				// Auto-debate / auto-paper untuk sinyal whale.
+				// Auto-debate / auto-paper for whale signals.
 				if (
 					agent.autoTraderEnabled &&
 					automation.autoTradeWhaleSignals &&
@@ -950,7 +950,7 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 					if (!preDebateQuota.ok) {
 						if (isQuotaCode(preDebateQuota.code)) pauseForQuota();
 					} else {
-						const sideLabel = signal.side === 'buy' ? 'beli' : 'jual';
+						const sideLabel = signal.side === 'buy' ? 'buy' : 'sell';
 						const debateResult = await runDebateTradeTask(
 							auth,
 							{
@@ -959,7 +959,7 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 								change24h: token?.change24h ?? 0,
 								volume24h: token?.volume24h ?? 1_000_000,
 								liquidity: token?.liquidity ?? 500_000,
-								category: token?.category ?? 'Lainnya',
+								category: token?.category ?? 'Other',
 								executionMode: automation.executionMode,
 								trigger: {
 									source: 'whale-signal',
@@ -1026,10 +1026,10 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 	}
 
 	if (isQuotaPaused()) {
-		// Lewati tugas berbasis LLM lain sampai kuota reset.
+		// Skip other LLM-based tasks until the quota resets.
 	} else {
-		// Prioritaskan introspeksi mingguan bila sedang jatuh tempo agar tidak kehabisan kuota
-		// harian karena discovery; discovery digeser ke tick berikutnya.
+		// Prioritize the weekly introspection when it is due so the daily quota is not exhausted
+		// by discovery; discovery moves to the next tick.
 		const weeklyDueNow =
 			automation.weeklyReviewEnabled &&
 			!isQuotaPaused() &&
@@ -1171,11 +1171,11 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 										change24h: token?.change24h ?? candidate.change24h,
 										volume24h: token?.volume24h ?? candidate.volume24h,
 										liquidity: token?.liquidity ?? candidate.liquidity,
-										category: token?.category ?? 'Lainnya',
+										category: token?.category ?? 'Other',
 										executionMode: automation.executionMode,
 										trigger: {
 											source: 'daily-scan',
-											detail: `Auto Discovery skor ${candidate.score}/100 — ${candidate.catalyst}`
+											detail: `Auto Discovery score ${candidate.score}/100 — ${candidate.catalyst}`
 										},
 										moduleConfigs,
 										guardrails,
@@ -1217,10 +1217,10 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 							}
 						}
 
-						const summaryParts = [`${scanResult.data.candidates.length} kandidat`];
-						if (debated > 0) summaryParts.push(`${debated} debat`);
-						if (executed > 0) summaryParts.push(`${executed} eksekusi`);
-						if (stoppedBySlot) summaryParts.push('slot posisi penuh');
+						const summaryParts = [`${scanResult.data.candidates.length} candidates`];
+						if (debated > 0) summaryParts.push(`${debated} debates`);
+						if (executed > 0) summaryParts.push(`${executed} executions`);
+						if (stoppedBySlot) summaryParts.push('position slots full');
 						const summary = summaryParts.join(' · ');
 						const finishedAt = Date.now();
 						agent.lastDiscoveryAt = finishedAt;
@@ -1241,7 +1241,7 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 		}
 
 		// ---------------------------------------------------------------------
-		// 5) Introspeksi mingguan terjadwal (minggu, jam WIB).
+		// 5) Scheduled weekly introspection (day, WIB hour).
 		// ---------------------------------------------------------------------
 		if (!isQuotaPaused() && automation.weeklyReviewEnabled) {
 			const latestReviewAt = (agent.weeklyReviews ?? []).reduce(
@@ -1257,7 +1257,7 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 			let storedNext =
 				typeof agent.nextWeeklyReviewAt === 'number' ? agent.nextWeeklyReviewAt : null;
 			if (lastWeekly === null && storedNext === null) {
-				// Simpan jadwal pertama agar cron tahu kapan review mingguan harus dijalankan.
+				// Store the first schedule so the cron knows when the weekly review should run.
 				storedNext = nextWeeklyOccurrence(
 					now,
 					automation.weeklyReviewDay,
@@ -1279,7 +1279,7 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 							automation.weeklyReviewHourWib
 						);
 			if (lastWeekly !== null && storedNext === null) {
-				// Sinkronkan jadwal berikutnya (mis. setelah review manual / ubah jadwal) agar tampil di UI.
+				// Sync the next schedule (e.g. after a manual review / schedule change) so the UI shows it.
 				agent.nextWeeklyReviewAt = computedNext;
 				agentDirty = true;
 			}
@@ -1356,7 +1356,7 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 
 	refreshDerived();
 
-	// Simpan hanya bila ada perubahan nyata agar tidak menimpa state yang sedang diedit di browser.
+	// Save only when something actually changed so state being edited in the browser is not overwritten.
 	if (tradingDirty) {
 		try {
 			await saveUserState(uid, 'trading', trading);
@@ -1380,9 +1380,9 @@ export function isAutomationCycleRunning(): boolean {
 }
 
 /**
- * Menjalankan satu siklus otomasi server untuk seluruh pengguna approved.
- * Dipanggil oleh scheduler internal (init hook), endpoint cron eksternal,
- * atau skrip CLI `bun run automation:tick`.
+ * Runs one server automation cycle for all approved users.
+ * Called by the internal scheduler (init hook), the external cron endpoint,
+ * or the CLI script `bun run automation:tick`.
  */
 export function runAutomationCycle(
 	options: AutomationRunOptions = {}

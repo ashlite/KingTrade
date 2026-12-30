@@ -50,15 +50,15 @@
 
 	const statusMeta = $derived(
 		user.status === 'approved'
-			? { label: 'Aktif', badge: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' }
+			? { label: 'Active', badge: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' }
 			: user.status === 'suspended'
-				? { label: 'Ditangguhkan', badge: 'border-rose-500/30 bg-rose-500/10 text-rose-300' }
-				: { label: 'Menunggu', badge: 'border-amber-500/30 bg-amber-500/10 text-amber-300' }
+				? { label: 'Suspended', badge: 'border-rose-500/30 bg-rose-500/10 text-rose-300' }
+				: { label: 'Pending', badge: 'border-amber-500/30 bg-amber-500/10 text-amber-300' }
 	);
 
 	function formatDate(timestamp: number | null): string {
 		if (!timestamp) return '—';
-		return new Date(timestamp).toLocaleDateString('id-ID', {
+		return new Date(timestamp).toLocaleDateString('en-US', {
 			day: '2-digit',
 			month: 'short',
 			year: 'numeric'
@@ -67,7 +67,7 @@
 
 	function formatDateTime(timestamp: number | null): string {
 		if (!timestamp) return '—';
-		return new Date(timestamp).toLocaleString('id-ID', {
+		return new Date(timestamp).toLocaleString('en-US', {
 			day: '2-digit',
 			month: 'short',
 			year: 'numeric',
@@ -85,17 +85,17 @@
 				body: JSON.stringify(body)
 			});
 			if (!response.ok) {
-				const err = await readApiError(response, 'Gagal memperbarui pengguna.');
+				const err = await readApiError(response, 'Failed to update the user.');
 				localError = err.error;
-				store.addToast('error', 'Gagal memperbarui pengguna', err.error);
+				store.addToast('error', 'Failed to update the user', err.error);
 				return null;
 			}
 			const data = (await response.json()) as { user: UserProfile };
 			onUpdated(data.user);
 			return data.user;
 		} catch {
-			localError = 'Tidak dapat menghubungi server.';
-			store.addToast('error', 'Gagal memperbarui pengguna', 'Tidak dapat menghubungi server.');
+			localError = 'Could not reach the server.';
+			store.addToast('error', 'Failed to update the user', 'Could not reach the server.');
 			return null;
 		}
 	}
@@ -105,7 +105,7 @@
 		const updated = await sendPatch({ status: 'approved' });
 		changingStatus = false;
 		if (updated) {
-			store.addToast('success', 'Akses disetujui', `${updated.email || updated.displayName} kini dapat menggunakan aplikasi.`);
+			store.addToast('success', 'Access approved', `${updated.email || updated.displayName} can now use the app.`);
 		}
 	}
 
@@ -114,7 +114,7 @@
 		const updated = await sendPatch({ status: 'suspended' });
 		changingStatus = false;
 		if (updated) {
-			store.addToast('info', 'Akses ditangguhkan', `${updated.email || updated.displayName} tidak dapat lagi mengakses API aplikasi.`);
+			store.addToast('info', 'Access suspended', `${updated.email || updated.displayName} can no longer access the app's API.`);
 		}
 	}
 
@@ -123,17 +123,17 @@
 		const runsText = runsDraft.trim();
 		const costText = costDraft.trim();
 		if (runsText === '' || costText === '') {
-			localError = 'Kedua limit wajib diisi.';
+			localError = 'Both limits are required.';
 			return;
 		}
 		const runs = Number(runsText);
 		const cost = Number(costText);
 		if (!Number.isInteger(runs) || runs < 0) {
-			localError = 'Limit aksi AI harus berupa bilangan bulat minimal 0.';
+			localError = 'The AI action limit must be a whole number of at least 0.';
 			return;
 		}
 		if (!Number.isFinite(cost) || cost < 0) {
-			localError = 'Limit biaya AI harus berupa angka minimal 0.';
+			localError = 'The AI cost limit must be a number of at least 0.';
 			return;
 		}
 		savingLimits = true;
@@ -142,8 +142,8 @@
 		if (updated) {
 			store.addToast(
 				'success',
-				'Limit kuota diperbarui',
-				`${updated.email || updated.displayName}: ${updated.limits.dailyAiRuns} aksi AI/hari • $${updated.limits.dailyAiCostUsd.toFixed(2)}/hari.`
+				'Quota limits updated',
+				`${updated.email || updated.displayName}: ${updated.limits.dailyAiRuns} AI actions/day • $${updated.limits.dailyAiCostUsd.toFixed(2)}/day.`
 			);
 		}
 	}
@@ -179,7 +179,7 @@
 						<span
 							class="rounded border border-purple-500/35 bg-purple-500/10 px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-purple-300 uppercase"
 						>
-							Admin Master
+							Master Admin
 						</span>
 					{/if}
 					<span class="rounded-full border px-2 py-0.5 text-[9px] font-bold tracking-wider uppercase {statusMeta.badge}">
@@ -188,12 +188,12 @@
 				</div>
 				<div class="mt-0.5 truncate font-mono text-[11px] text-slate-400">{user.email || '—'}</div>
 				<div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-slate-500">
-					<span>Terdaftar {formatDate(user.createdAt)}</span>
+					<span>Registered {formatDate(user.createdAt)}</span>
 					<span>•</span>
-					<span>Login terakhir {formatDateTime(user.lastLoginAt)}</span>
+					<span>Last sign-in {formatDateTime(user.lastLoginAt)}</span>
 					{#if user.approvedAt && user.status === 'approved' && !isMaster}
 						<span>•</span>
-						<span>Disetujui {formatDate(user.approvedAt)}</span>
+						<span>Approved {formatDate(user.approvedAt)}</span>
 					{/if}
 				</div>
 			</div>
@@ -205,7 +205,7 @@
 					class="flex items-center gap-1.5 rounded-lg border border-purple-500/30 bg-purple-500/10 px-2.5 py-1.5 text-[10px] font-bold text-purple-200"
 				>
 					<ShieldCheck class="h-3.5 w-3.5" />
-					Akun dilindungi
+					Protected account
 				</span>
 			{:else if user.status === 'approved'}
 				<button
@@ -219,7 +219,7 @@
 					{:else}
 						<Ban class="h-3.5 w-3.5" />
 					{/if}
-					Tangguhkan
+					Suspend
 				</button>
 			{:else}
 				<button
@@ -233,19 +233,19 @@
 					{:else}
 						<UserCheck class="h-3.5 w-3.5" strokeWidth={2.5} />
 					{/if}
-					{user.status === 'suspended' ? 'Aktifkan Kembali' : 'Setujui Akses'}
+					{user.status === 'suspended' ? 'Re-activate' : 'Approve Access'}
 				</button>
 			{/if}
 		</div>
 	</div>
 
 	<div class="mt-4 grid gap-3 lg:grid-cols-2">
-		<!-- Pemakaian hari ini -->
+		<!-- Usage today -->
 		<div class="rounded-xl border border-slate-800/80 bg-[#080d14] p-3.5">
 			<div class="mb-2.5 flex items-center justify-between">
 				<span class="flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
 					<Bot class="h-3.5 w-3.5 text-purple-300" />
-					Pemakaian AI Hari Ini
+					AI Usage Today
 				</span>
 				<span class="font-mono text-[10px] text-slate-500">{usage.date}</span>
 			</div>
@@ -253,16 +253,16 @@
 			{#if isMaster}
 				<div class="flex items-center gap-2 text-[11px] text-slate-300">
 					<ShieldCheck class="h-4 w-4 text-purple-300" />
-					<span>Admin Master memiliki akses penuh tanpa batas kuota AI.</span>
+					<span>The Master Admin has full access with no AI quota limits.</span>
 				</div>
 				<div class="mt-1.5 font-mono text-[10px] text-slate-500">
-					{usage.aiRuns} aksi • ${usage.aiCostUsd.toFixed(4)} tercatat hari ini
+					{usage.aiRuns} actions • ${usage.aiCostUsd.toFixed(4)} recorded today
 				</div>
 			{:else}
 				<div class="space-y-2.5">
 					<div>
 						<div class="mb-1 flex items-center justify-between text-[10px]">
-							<span class="text-slate-400">Aksi AI</span>
+							<span class="text-slate-400">AI actions</span>
 							<span class="font-mono font-bold {runsExhausted ? 'text-rose-300' : 'text-slate-200'}">
 								{usage.aiRuns}/{user.limits.dailyAiRuns}
 							</span>
@@ -280,7 +280,7 @@
 					</div>
 					<div>
 						<div class="mb-1 flex items-center justify-between text-[10px]">
-							<span class="text-slate-400">Estimasi Biaya OpenRouter</span>
+							<span class="text-slate-400">Estimated OpenRouter cost</span>
 							<span class="font-mono font-bold {costExhausted ? 'text-rose-300' : 'text-slate-200'}">
 								${usage.aiCostUsd.toFixed(4)}/${user.limits.dailyAiCostUsd.toFixed(2)}
 							</span>
@@ -300,33 +300,33 @@
 				{#if runsExhausted || costExhausted}
 					<div class="mt-2.5 flex items-center gap-1.5 text-[10px] font-semibold text-rose-300">
 						<TriangleAlert class="h-3.5 w-3.5" />
-						<span>Kuota hari ini habis — pengguna tidak dapat menjalankan aksi AI baru.</span>
+						<span>Today's quota is exhausted — the user cannot run new AI actions.</span>
 					</div>
 				{/if}
 			{/if}
 		</div>
 
-		<!-- Pengaturan limit -->
+		<!-- Limit settings -->
 		<div class="rounded-xl border border-slate-800/80 bg-[#080d14] p-3.5">
 			<div class="mb-2.5 flex items-center justify-between">
 				<span class="text-[10px] font-bold tracking-wider text-slate-400 uppercase">
-					Limit Harian (Reset 00:00 WIB)
+					Daily Limits (Reset at 00:00 WIB)
 				</span>
 				{#if isMaster}
-					<span class="font-mono text-[10px] text-purple-300">Tanpa batas</span>
+					<span class="font-mono text-[10px] text-purple-300">Unlimited</span>
 				{/if}
 			</div>
 
 			{#if isMaster}
 				<p class="text-[11px] leading-relaxed text-slate-400">
-					Status dan limit Admin Master tidak dapat diubah dari panel untuk mencegah terkuncinya
-					sistem. Pengguna ini selalu memiliki akses penuh.
+					The Master Admin's status and limits cannot be changed from the panel to prevent locking
+					the system out. This user always has full access.
 				</p>
 			{:else}
 				<div class="grid gap-2.5 sm:grid-cols-2">
 					<div>
 						<label for="runs-{user.uid}" class="mb-1 block text-[10px] font-semibold text-slate-400">
-							Maks. aksi AI / hari
+							Max AI actions / day
 						</label>
 						<input
 							id="runs-{user.uid}"
@@ -339,7 +339,7 @@
 					</div>
 					<div>
 						<label for="cost-{user.uid}" class="mb-1 block text-[10px] font-semibold text-slate-400">
-							Maks. biaya AI / hari (USD)
+							Max AI cost / day (USD)
 						</label>
 						<input
 							id="cost-{user.uid}"
@@ -354,9 +354,9 @@
 				<div class="mt-2.5 flex items-center justify-between gap-2">
 					<span class="text-[10px] text-slate-500">
 						{#if dirty}
-							Ada perubahan limit yang belum disimpan.
+							There are unsaved limit changes.
 						{:else}
-							Maks. 0 = memblokir aksi AI pengguna.
+							A maximum of 0 blocks the user's AI actions.
 						{/if}
 					</span>
 					<button
@@ -370,7 +370,7 @@
 						{:else}
 							<Save class="h-3.5 w-3.5" />
 						{/if}
-						Simpan Limit
+						Save Limits
 					</button>
 				</div>
 			{/if}

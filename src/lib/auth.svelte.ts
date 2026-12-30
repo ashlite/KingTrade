@@ -27,42 +27,42 @@ export function mapFirebaseError(error: unknown): string {
 		case 'auth/invalid-login-credentials':
 		case 'auth/wrong-password':
 		case 'auth/user-not-found':
-			return 'Email atau kata sandi salah.';
+			return 'Incorrect email or password.';
 		case 'auth/invalid-email':
-			return 'Format email tidak valid.';
+			return 'Invalid email format.';
 		case 'auth/user-disabled':
-			return 'Akun ini dinonaktifkan di Firebase Authentication.';
+			return 'This account has been disabled in Firebase Authentication.';
 		case 'auth/email-already-in-use':
-			return 'Email sudah terdaftar. Silakan masuk atau gunakan email lain.';
+			return 'This email is already registered. Sign in or use a different email.';
 		case 'auth/weak-password':
-			return 'Kata sandi terlalu lemah (minimal 6 karakter).';
+			return 'The password is too weak (minimum 6 characters).';
 		case 'auth/missing-password':
-			return 'Kata sandi wajib diisi.';
+			return 'A password is required.';
 		case 'auth/too-many-requests':
-			return 'Terlalu banyak percobaan login. Coba lagi beberapa saat lagi.';
+			return 'Too many sign-in attempts. Try again in a moment.';
 		case 'auth/network-request-failed':
-			return 'Koneksi ke Firebase gagal. Periksa jaringan Anda.';
+			return 'Could not connect to Firebase. Check your network.';
 		case 'auth/popup-closed-by-user':
 		case 'auth/cancelled-popup-request':
-			return 'Jendela login Google ditutup sebelum selesai.';
+			return 'The Google sign-in window was closed before it finished.';
 		case 'auth/popup-blocked':
-			return 'Popup login diblokir browser. Izinkan popup untuk situs ini lalu coba lagi.';
+			return 'The browser blocked the sign-in popup. Allow popups for this site and try again.';
 		case 'auth/operation-not-allowed':
-			return 'Metode login ini belum diaktifkan di Firebase Console (Authentication → Sign-in method).';
+			return 'This sign-in method is not enabled in the Firebase Console (Authentication → Sign-in method).';
 		case 'auth/unauthorized-domain':
-			return 'Domain aplikasi ini belum terdaftar di Firebase Console (Authentication → Settings → Authorized domains).';
+			return 'This app domain is not listed in the Firebase Console (Authentication → Settings → Authorized domains).';
 		case 'auth/configuration-not-found':
-			return 'Firebase Authentication belum dikonfigurasi pada project ini.';
+			return 'Firebase Authentication is not configured for this project.';
 		case 'auth/invalid-api-key':
 		case 'auth/api-key-not-valid':
 		case 'auth/api-key-not-valid.-please-pass-a-valid-api-key.':
-			return 'Konfigurasi Firebase tidak valid: API key tidak dikenali. Periksa variabel PUBLIC_FIREBASE_* pada .env.';
+			return 'Invalid Firebase configuration: the API key was not recognized. Check the PUBLIC_FIREBASE_* variables in .env.';
 		case 'auth/internal-error':
-			return 'Terjadi kesalahan internal Firebase. Coba lagi.';
+			return 'An internal Firebase error occurred. Try again.';
 		default:
 			return error instanceof Error && error.message
-				? `Login gagal: ${error.message}`
-				: 'Login gagal. Silakan coba lagi.';
+				? `Sign-in failed: ${error.message}`
+				: 'Sign-in failed. Please try again.';
 	}
 }
 
@@ -123,7 +123,7 @@ class AuthStore {
 			this.serverConfigured = data.serverConfigured;
 			this.serverConfigError = data.error ?? null;
 		} catch {
-			// Biarkan status server tidak diketahui bila offline.
+			// Leave the server status unknown when offline.
 		}
 	}
 
@@ -143,7 +143,7 @@ class AuthStore {
 			});
 		} catch (error) {
 			this.status = 'error';
-			this.errorMessage = `Gagal menginisialisasi Firebase Auth: ${
+			this.errorMessage = `Failed to initialize Firebase Auth: ${
 				error instanceof Error ? error.message : 'unknown'
 			}`;
 		}
@@ -193,12 +193,12 @@ class AuthStore {
 			if (response.status === 401) {
 				await this.forceFirebaseSignOut();
 				this.resetToSignedOut();
-				this.errorMessage = 'Sesi login berakhir. Silakan masuk kembali.';
+				this.errorMessage = 'Your session has expired. Please sign in again.';
 				return false;
 			}
 
 			if (!response.ok) {
-				const err = await readApiError(response, 'Gagal memverifikasi sesi login.');
+				const err = await readApiError(response, 'Failed to verify the sign-in session.');
 				await this.fetchServerConfig();
 				this.status = 'error';
 				this.errorMessage = `${err.error}${err.code ? ` (${err.code})` : ''}`;
@@ -211,14 +211,14 @@ class AuthStore {
 			return true;
 		} catch (error) {
 			this.status = 'error';
-			this.errorMessage = `Tidak dapat menghubungi server autentikasi: ${
+			this.errorMessage = `Could not reach the authentication server: ${
 				error instanceof Error ? error.message : 'unknown'
 			}`;
 			return false;
 		}
 	}
 
-	/** Memeriksa ulang status persetujuan, limit, dan pemakaian pengguna. */
+	/** Re-checks the user's approval status, limits and usage. */
 	async refreshProfile(): Promise<void> {
 		if (this.refreshing) return;
 		if (this.status === 'unauthenticated' || this.status === 'unconfigured' || this.status === 'loading') {
@@ -246,7 +246,7 @@ class AuthStore {
 			const data = (await response.json()) as { user: UserProfile };
 			this.applyUser(data.user);
 		} catch {
-			// Gangguan jaringan sesaat: pertahankan state terakhir.
+			// Transient network issue: keep the last known state.
 		} finally {
 			this.refreshing = false;
 		}
@@ -291,8 +291,8 @@ class AuthStore {
 				await updateProfile(credential.user, { displayName: name.trim() });
 			}
 			await credential.user.getIdToken(true);
-			// Sinkronkan dua kali agar displayName terbaru pasti tersimpan
-			// meskipun listener onAuthStateChanged sempat berjalan lebih dulu.
+			// Sync twice so the latest displayName is definitely stored even if the
+			// onAuthStateChanged listener fires first.
 			await this.syncProfile();
 			await this.syncProfile();
 			return { ok: true };
@@ -350,7 +350,7 @@ class AuthStore {
 			const { signOut } = await import('firebase/auth');
 			await signOut(auth);
 		} catch {
-			// Abaikan kegagalan sign-out Firebase; state lokal tetap direset.
+			// Ignore a Firebase sign-out failure; local state is reset regardless.
 		}
 	}
 }

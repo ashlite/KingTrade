@@ -31,15 +31,15 @@ function secretsMatch(expected: string, provided: string): boolean {
 }
 
 /**
- * Endpoint webhook publik untuk notifikasi trading wallet dari Helius (enhanced transactions)
- * atau format ringkas kustom. Diverifikasi memakai secret query `secret` / header `x-webhook-secret`.
+ * Public webhook endpoint for wallet trading notifications from Helius (enhanced transactions)
+ * or a custom compact format. Verified with the `secret` query parameter / `x-webhook-secret` header.
  */
 export const POST: RequestHandler = async ({ request, fetch, url }) => {
 	const expectedSecret = process.env.WHALE_WEBHOOK_SECRET?.trim() ?? '';
 	if (!expectedSecret) {
 		return json(
 			{
-				error: 'Webhook whale belum dikonfigurasi di server (isi WHALE_WEBHOOK_SECRET).',
+				error: 'The whale webhook is not configured on the server (set WHALE_WEBHOOK_SECRET).',
 				code: 'WHALE_WEBHOOK_NOT_CONFIGURED'
 			},
 			{ status: 503 }
@@ -49,17 +49,17 @@ export const POST: RequestHandler = async ({ request, fetch, url }) => {
 	const providedSecret =
 		url.searchParams.get('secret') ?? request.headers.get('x-webhook-secret') ?? '';
 	if (!secretsMatch(expectedSecret, providedSecret)) {
-		return json({ error: 'Secret webhook tidak valid.', code: 'WHALE_WEBHOOK_UNAUTHORIZED' }, { status: 401 });
+		return json({ error: 'Invalid webhook secret.', code: 'WHALE_WEBHOOK_UNAUTHORIZED' }, { status: 401 });
 	}
 
 	const uid = (url.searchParams.get('uid') ?? '').trim();
 	if (!uid) {
-		return json({ error: 'Parameter uid wajib diisi.', code: 'WHALE_WEBHOOK_INVALID_UID' }, { status: 400 });
+		return json({ error: 'The uid parameter is required.', code: 'WHALE_WEBHOOK_INVALID_UID' }, { status: 400 });
 	}
 
 	const payload = await request.json().catch(() => null);
 	if (payload === null) {
-		return json({ error: 'Body JSON webhook tidak valid.' }, { status: 400 });
+		return json({ error: 'Invalid webhook JSON body.' }, { status: 400 });
 	}
 
 	try {
@@ -68,7 +68,7 @@ export const POST: RequestHandler = async ({ request, fetch, url }) => {
 		const whales = Array.isArray(agentState.whales) ? agentState.whales : [];
 		const minWhaleTxUsd = Number(agentState.automation?.minWhaleTxUsd) || 5000;
 		if (whales.length === 0) {
-			return json({ ok: true, accepted: 0, queued: 0, detail: 'Watchlist whale kosong.' });
+			return json({ ok: true, accepted: 0, queued: 0, detail: 'The whale watchlist is empty.' });
 		}
 
 		const markets = await getSolanaMarkets(fetch, {});
@@ -99,9 +99,9 @@ export const POST: RequestHandler = async ({ request, fetch, url }) => {
 
 		return json({ ok: true, accepted: signals.length, queued: fresh.length });
 	} catch (error) {
-		console.error('[whale-webhook] gagal memproses transaksi:', error);
+		console.error('[whale-webhook] failed to process the transaction:', error);
 		return json(
-			{ error: 'Gagal menyimpan sinyal webhook whale.', code: 'WHALE_WEBHOOK_ERROR' },
+			{ error: 'Failed to store the whale webhook signal.', code: 'WHALE_WEBHOOK_ERROR' },
 			{ status: 503 }
 		);
 	}

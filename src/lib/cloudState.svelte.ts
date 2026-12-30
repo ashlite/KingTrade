@@ -9,7 +9,7 @@ export interface CloudSyncInfoEntry {
 	error: string | null;
 }
 
-/** Status sinkronisasi cloud yang bisa dibaca komponen UI. */
+/** Cloud sync status readable by UI components. */
 export const cloudSyncInfo = $state<Record<StateSection, CloudSyncInfoEntry>>({
 	trading: { status: 'idle', lastSyncedAt: null, error: null },
 	agent: { status: 'idle', lastSyncedAt: null, error: null }
@@ -24,7 +24,7 @@ type SyncMetaMap = Partial<Record<StateSection, SyncMetaEntry>>;
 
 interface CloudSyncOptions {
 	section: StateSection;
-	/** UID pengguna untuk memisahkan metadata cache lokal antar akun di browser yang sama. */
+	/** User UID to keep local cache metadata separate between accounts in the same browser. */
 	namespace?: string;
 	getPayload: () => Record<string, unknown>;
 	applyPayload: (data: Record<string, unknown>) => void;
@@ -64,17 +64,17 @@ function writeMetaMap(map: SyncMetaMap, namespace?: string): void {
 	try {
 		localStorage.setItem(metaStorageKey(namespace), JSON.stringify(map));
 	} catch {
-		// Abaikan quota/private mode; sinkronisasi tetap berjalan di memori.
+		// Ignore quota/private mode errors; sync still works in memory.
 	}
 }
 
 /**
- * Sinkronisasi state per pengguna ke Cloud Firestore lewat `/api/state/{section}`.
- * - localStorage tetap dipakai sebagai cache instan/offline.
- * - Saat inisialisasi: state cloud menang bila ada; state lokal yang belum tersinkron
- *   (`dirty`) atau lebih baru akan di-push ke cloud.
- * - Setiap perubahan lokal di-debounce lalu di-push; perubahan dari perangkat lain
- *   ditarik saat fokus/online/berkala (60 detik).
+ * Per-user state sync to Cloud Firestore through `/api/state/{section}`.
+ * - localStorage remains the instant/offline cache.
+ * - On initialization: cloud state wins when it exists; unsynced (`dirty`) or newer
+ *   local state is pushed to the cloud.
+ * - Every local change is debounced and pushed; changes from other devices are
+ *   pulled on focus/online and on a periodic poll (60 seconds).
  */
 export class CloudStateSync {
 	private started = false;
@@ -103,19 +103,19 @@ export class CloudStateSync {
 		}, PULL_INTERVAL_MS);
 	}
 
-	/** Promise yang selesai setelah sinkronisasi awal (ambil/seed state cloud) selesai. */
+	/** Promise that resolves after the initial sync (fetch/seed cloud state) completes. */
 	whenReady(): Promise<void> {
 		return this.readyPromise;
 	}
 
-	/** Dipanggil store setiap state lokal berubah (setelah menulis cache localStorage). */
+	/** Called by the store whenever local state changes (after writing the localStorage cache). */
 	markLocalChange(): void {
 		if (typeof window === 'undefined' || this.applying) return;
 		const info = cloudSyncInfo[this.options.section];
 		this.setMeta({ updatedAt: Date.now(), dirty: true });
 		this.changeCounter += 1;
 
-		if (!this.ready) return; // akan diproses setelah initialSync selesai
+		if (!this.ready) return; // processed after initialSync completes
 		if (info.status !== 'error') {
 			info.status = 'saving';
 			info.error = null;
@@ -127,7 +127,7 @@ export class CloudStateSync {
 		this.schedulePush(PUSH_DEBOUNCE_MS);
 	}
 
-	/** Paksa push perubahan lokal (atau tarik perubahan remote) sekarang. */
+	/** Forces an immediate push of local changes (or pulls remote changes). */
 	async flush(): Promise<void> {
 		if (!this.ready) return;
 		if (this.metaEntry().dirty) await this.pushNow(true);
@@ -193,7 +193,7 @@ export class CloudStateSync {
 	private async requestRemote(): Promise<RemoteStateResponse> {
 		const res = await apiFetch(`/api/state/${this.options.section}`, { cache: 'no-store' });
 		if (!res.ok) {
-			const err = await readApiError(res, 'Gagal memuat data dari cloud.');
+			const err = await readApiError(res, 'Failed to load data from the cloud.');
 			throw new Error(err.error);
 		}
 		return (await res.json()) as RemoteStateResponse;
@@ -220,12 +220,12 @@ export class CloudStateSync {
 				this.applyRemote(remote.data, Number(remote.updatedAt) || Date.now());
 			}
 		} else if (remote && !remote.exists) {
-			// Dokumen cloud belum ada → seed state lokal/default pengguna ke Firestore.
+			// The cloud document does not exist yet → seed the user's local/default state to Firestore.
 			this.setMeta({ updatedAt: Date.now(), dirty: true });
 			await this.pushNow(true);
 		} else if (failed) {
 			info.status = 'error';
-			info.error = 'Tidak dapat memuat data cloud; memakai data lokal.';
+			info.error = 'Could not load cloud data; using local data.';
 		}
 
 		this.ready = true;
@@ -251,7 +251,7 @@ export class CloudStateSync {
 			info.error = null;
 		} catch {
 			info.status = 'error';
-			info.error = 'Gagal menerapkan data cloud ke aplikasi.';
+			info.error = 'Failed to apply cloud data to the app.';
 		} finally {
 			this.applying = false;
 		}
@@ -284,7 +284,7 @@ export class CloudStateSync {
 				body: JSON.stringify({ data: payload })
 			});
 			if (!res.ok) {
-				const err = await readApiError(res, 'Gagal menyimpan data ke cloud.');
+				const err = await readApiError(res, 'Failed to save data to the cloud.');
 				throw new Error(err.error);
 			}
 			const body = (await res.json().catch(() => ({}))) as { updatedAt?: number };
@@ -296,14 +296,14 @@ export class CloudStateSync {
 				info.status = 'synced';
 				info.error = null;
 			} else {
-				// Ada perubahan lokal saat push berlangsung → kirim ulang payload terbaru.
+				// Local changes arrived while the push was in flight → send the latest payload again.
 				this.pushQueued = true;
 			}
 			ok = true;
 			this.clearRetry();
 		} catch (error) {
 			info.status = 'error';
-			info.error = error instanceof Error ? error.message : 'Gagal menyimpan data ke cloud.';
+			info.error = error instanceof Error ? error.message : 'Failed to save data to the cloud.';
 			this.scheduleRetry();
 		} finally {
 			this.pushing = false;
@@ -327,7 +327,7 @@ export class CloudStateSync {
 			const latest = this.metaEntry();
 			if (latest.dirty || this.pushing || this.applying) return;
 			if (!remote.exists || !remote.data) {
-				// Jika sinkronisasi awal sebelumnya gagal dan cloud masih kosong, seed state lokal.
+				// If the previous initial sync failed and the cloud is still empty, seed the local state.
 				if (!remote.exists && latest.updatedAt === 0) {
 					this.setMeta({ updatedAt: Date.now(), dirty: true });
 					await this.pushNow(true);
@@ -339,7 +339,7 @@ export class CloudStateSync {
 				this.applyRemote(remote.data, remoteStamp || Date.now());
 			}
 		} catch {
-			// Gangguan jaringan sesaat pada polling: pertahankan state lokal.
+			// Transient network issue during polling: keep the local state.
 		}
 	}
 }

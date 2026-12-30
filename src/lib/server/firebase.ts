@@ -1,14 +1,14 @@
 import { SignJWT, createRemoteJWKSet, importPKCS8, jwtVerify } from 'jose';
 
 /**
- * Klien Firebase sisi server yang ringan (tanpa firebase-admin):
- * - Verifikasi ID token Firebase Auth memakai JWKS publik Google + `jose`
- * - Akses Cloud Firestore memakai Firestore REST API + OAuth2 service account
+ * Lightweight server-side Firebase client (no firebase-admin):
+ * - Firebase Auth ID token verification using Google's public JWKS + `jose`
+ * - Cloud Firestore access using the Firestore REST API + OAuth2 service account
  *
- * Kredensial dibaca dari environment (process.env):
- *   1. FIREBASE_SERVICE_ACCOUNT_JSON   → isi file service account JSON dalam satu baris
- *   2. FIREBASE_SERVICE_ACCOUNT_BASE64 → alternatif: base64 dari file JSON service account
- *   3. FIREBASE_PROJECT_ID + FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY (+ opsional FIREBASE_PRIVATE_KEY_ID)
+ * Credentials are read from the environment (process.env):
+ *   1. FIREBASE_SERVICE_ACCOUNT_JSON   → the service account JSON file on one line
+ *   2. FIREBASE_SERVICE_ACCOUNT_BASE64 → alternative: base64 of the service account JSON file
+ *   3. FIREBASE_PROJECT_ID + FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY (+ optional FIREBASE_PRIVATE_KEY_ID)
  */
 
 export class FirebaseAdminError extends Error {
@@ -55,12 +55,12 @@ function normalizePrivateKey(value: string): string {
 function parseServiceAccountJson(raw: string, sourceName: string): Record<string, unknown> {
 	try {
 		const parsed = JSON.parse(raw) as unknown;
-		if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('bukan objek');
+		if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object');
 		return parsed as Record<string, unknown>;
 	} catch {
 		throw new FirebaseAdminError(
 			'FIREBASE_CONFIG_INVALID',
-			`${sourceName} bukan JSON service account yang valid.`,
+			`${sourceName} is not valid service account JSON.`,
 			503
 		);
 	}
@@ -83,7 +83,7 @@ function loadCredentials(): ServiceAccountCredentials | null {
 		} catch {
 			throw new FirebaseAdminError(
 				'FIREBASE_CONFIG_INVALID',
-				'FIREBASE_SERVICE_ACCOUNT_BASE64 tidak dapat di-decode.',
+				'FIREBASE_SERVICE_ACCOUNT_BASE64 could not be decoded.',
 				503
 			);
 		}
@@ -115,7 +115,7 @@ function loadCredentials(): ServiceAccountCredentials | null {
 	if (!privateKey.includes('BEGIN PRIVATE KEY')) {
 		throw new FirebaseAdminError(
 			'FIREBASE_CONFIG_INVALID',
-			'Private key service account Firebase tidak valid (format PEM tidak ditemukan).',
+			'Invalid Firebase service account private key (PEM format not found).',
 			503
 		);
 	}
@@ -129,7 +129,7 @@ function requireCredentials(): ServiceAccountCredentials {
 	if (!credentials) {
 		throw new FirebaseAdminError(
 			'AUTH_NOT_CONFIGURED',
-			'Server belum dikonfigurasi untuk Firebase. Isi FIREBASE_SERVICE_ACCOUNT_JSON (atau FIREBASE_PROJECT_ID + FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY), lalu restart server.',
+			'The server is not configured for Firebase. Set FIREBASE_SERVICE_ACCOUNT_JSON (or FIREBASE_PROJECT_ID + FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY), then restart the server.',
 			503
 		);
 	}
@@ -152,7 +152,7 @@ export function getFirebaseServerStatus(): {
 		return {
 			configured: false,
 			projectId: null,
-			error: error instanceof Error ? error.message : 'Konfigurasi Firebase server tidak valid.'
+			error: error instanceof Error ? error.message : 'Invalid Firebase server configuration.'
 		};
 	}
 }
@@ -162,7 +162,7 @@ export function isFirebaseServerConfigured(): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Firebase ID token verification (JWKS publik Google)
+// Firebase ID token verification (Google public JWKS)
 // ---------------------------------------------------------------------------
 
 export interface VerifiedFirebaseUser {
@@ -194,7 +194,7 @@ export async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFi
 	} catch {
 		throw new FirebaseAdminError(
 			'INVALID_TOKEN',
-			'Sesi login tidak valid atau sudah kedaluwarsa. Silakan masuk kembali.',
+			'The sign-in session is invalid or has expired. Please sign in again.',
 			401
 		);
 	}
@@ -203,14 +203,14 @@ export async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFi
 	if (!uid || uid.length > 128) {
 		throw new FirebaseAdminError(
 			'INVALID_TOKEN',
-			'Token Firebase tidak memiliki identitas pengguna yang valid.',
+			'The Firebase token has no valid user identity.',
 			401
 		);
 	}
 	const authTime = typeof payload.auth_time === 'number' ? payload.auth_time : 0;
 	const issuedAt = typeof payload.iat === 'number' ? payload.iat : 0;
 	if (!authTime || !issuedAt) {
-		throw new FirebaseAdminError('INVALID_TOKEN', 'Token Firebase tidak lengkap.', 401);
+		throw new FirebaseAdminError('INVALID_TOKEN', 'The Firebase token is incomplete.', 401);
 	}
 
 	return {
@@ -223,7 +223,7 @@ export async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFi
 }
 
 // ---------------------------------------------------------------------------
-// OAuth2 access token untuk Firestore REST API
+// OAuth2 access token for the Firestore REST API
 // ---------------------------------------------------------------------------
 
 async function getGoogleAccessToken(): Promise<string> {
@@ -247,7 +247,7 @@ async function getGoogleAccessToken(): Promise<string> {
 	} catch (error) {
 		throw new FirebaseAdminError(
 			'FIREBASE_CONFIG_INVALID',
-			`Private key service account tidak dapat dibaca: ${error instanceof Error ? error.message : 'unknown'}`,
+			`The service account private key could not be read: ${error instanceof Error ? error.message : 'unknown'}`,
 			503
 		);
 	}
@@ -265,7 +265,7 @@ async function getGoogleAccessToken(): Promise<string> {
 	} catch {
 		throw new FirebaseAdminError(
 			'FIREBASE_UNAVAILABLE',
-			'Tidak dapat menghubungi server autentikasi Google untuk Firestore.',
+			'Could not reach the Google authentication server for Firestore.',
 			503
 		);
 	}
@@ -274,7 +274,7 @@ async function getGoogleAccessToken(): Promise<string> {
 		await response.text().catch(() => '');
 		throw new FirebaseAdminError(
 			'FIREBASE_AUTH_FAILED',
-			`Gagal mendapatkan token layanan Firebase (HTTP ${response.status}). Periksa service account.`,
+			`Failed to obtain a Firebase service token (HTTP ${response.status}). Check the service account.`,
 			503
 		);
 	}
@@ -283,7 +283,7 @@ async function getGoogleAccessToken(): Promise<string> {
 	if (!data.access_token) {
 		throw new FirebaseAdminError(
 			'FIREBASE_AUTH_FAILED',
-			'Token layanan Firebase tidak dikembalikan oleh Google.',
+			'Google did not return a Firebase service token.',
 			503
 		);
 	}
@@ -402,7 +402,7 @@ async function firestoreRequest(
 	} catch {
 		throw new FirebaseAdminError(
 			'FIRESTORE_UNAVAILABLE',
-			'Tidak dapat menghubungi Cloud Firestore.',
+			'Could not reach Cloud Firestore.',
 			503
 		);
 	}
@@ -446,8 +446,8 @@ export async function getFirestoreDocument<T = Record<string, unknown>>(
 }
 
 /**
- * Membuat dokumen hanya jika belum ada (precondition `exists: false`).
- * Dipakai untuk bootstrap Admin Master pertama secara atomik.
+ * Creates a document only when it does not exist yet (precondition `exists: false`).
+ * Used to bootstrap the first Master Admin atomically.
  */
 export async function createFirestoreDocumentIfAbsent(
 	path: string,

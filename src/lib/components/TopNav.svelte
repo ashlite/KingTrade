@@ -53,19 +53,19 @@
 		cloudSyncInfo.trading.error ?? cloudSyncInfo.agent.error ?? null
 	);
 	let syncLabel = $derived.by(() => {
-		if (syncingNow) return 'Menyinkronkan cloud...';
-		if (syncEntries.some((entry) => entry.status === 'saving')) return 'Menyimpan ke cloud...';
-		if (syncEntries.some((entry) => entry.status === 'syncing')) return 'Memuat data cloud...';
-		if (syncError) return 'Gagal sinkron — data aman di lokal';
+		if (syncingNow) return 'Syncing with cloud...';
+		if (syncEntries.some((entry) => entry.status === 'saving')) return 'Saving to cloud...';
+		if (syncEntries.some((entry) => entry.status === 'syncing')) return 'Loading cloud data...';
+		if (syncError) return 'Sync failed — data is safe locally';
 		const stamps = syncEntries
 			.map((entry) => entry.lastSyncedAt)
 			.filter((value): value is number => typeof value === 'number');
 		if (stamps.length > 0) {
-			return `Tersinkron ke cloud · ${formatTimeAgo(Math.max(...stamps))}`;
+			return `Synced to cloud · ${formatTimeAgo(Math.max(...stamps))}`;
 		}
-		if (syncEntries.some((entry) => entry.status === 'synced')) return 'Tersinkron ke cloud';
-		if (syncEntries.some((entry) => entry.status === 'idle')) return 'Sinkron cloud siap';
-		return 'Menghubungkan cloud...';
+		if (syncEntries.some((entry) => entry.status === 'synced')) return 'Synced to cloud';
+		if (syncEntries.some((entry) => entry.status === 'idle')) return 'Cloud sync ready';
+		return 'Connecting to cloud...';
 	});
 
 	async function handleRefresh() {
@@ -111,7 +111,7 @@
 							? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]'
 							: 'bg-amber-400'}"
 					></span>
-					<span>{store.feedStatus === 'live' ? 'Harga Live' : 'Simulasi Real-Time'}</span>
+					<span>{store.feedStatus === 'live' ? 'Live Prices' : 'Real-Time Simulation'}</span>
 					<span class="text-slate-600">•</span>
 					<span class="font-mono tabular-nums text-slate-300">{store.tps.toLocaleString()} TPS</span>
 				</div>
@@ -157,10 +157,10 @@
 		<!-- Safe Paper Mode Pill -->
 		<div
 			class="hidden items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300 xl:flex"
-			title="Semua transaksi berjalan aman dengan saldo virtual Paper Trading"
+			title="All transactions run safely with a virtual Paper Trading balance"
 		>
 			<ShieldCheck class="h-3.5 w-3.5" />
-			<span>Mode Paper Trading</span>
+			<span>Paper Trading Mode</span>
 		</div>
 	</div>
 
@@ -170,7 +170,7 @@
 		<div
 			class="hidden flex-col items-end rounded-lg border border-slate-800/80 bg-[#0d131c] px-3 py-1 sm:flex"
 		>
-			<span class="text-[10px] font-medium tracking-wide text-slate-400 uppercase">Total Ekuitas</span>
+			<span class="text-[10px] font-medium tracking-wide text-slate-400 uppercase">Total Equity</span>
 			<div class="flex items-baseline gap-2">
 				<span class="font-mono text-xs font-bold tabular-nums text-white">
 					{formatUsdc(store.totalEquityUsdc)}
@@ -188,8 +188,8 @@
 		<!-- Version & Changelog -->
 		<button
 			onclick={openChangelog}
-			title="Lihat versi aplikasi & changelog"
-			aria-label="Versi {APP_VERSION} — buka changelog aplikasi"
+			title="Open the app version & changelog"
+			aria-label="Version {APP_VERSION} — open the app changelog"
 			class="flex h-8.5 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-800 bg-[#0d131c] px-2 font-mono text-[11px] font-bold text-slate-300 transition hover:border-purple-500/45 hover:text-white sm:px-2.5"
 		>
 			<History class="h-3.5 w-3.5 text-purple-300" />
@@ -199,7 +199,7 @@
 		<!-- Live Status Mobile + Refresh -->
 		<button
 			onclick={handleRefresh}
-			title="Sinkronkan harga terbaru"
+			title="Sync the latest prices"
 			class="flex h-8.5 w-8.5 cursor-pointer items-center justify-center rounded-lg border border-slate-800 bg-[#0d131c] text-slate-400 transition hover:border-slate-700 hover:text-slate-100"
 		>
 			<RefreshCw class="h-3.5 w-3.5 {refreshing ? 'animate-spin text-emerald-400' : ''}" />
@@ -221,7 +221,7 @@
 				class="solana-gradient-bg flex h-8.5 cursor-pointer items-center gap-1.5 rounded-lg px-3.5 text-xs font-bold text-[#06090e] shadow-md shadow-emerald-500/10 transition hover:brightness-110 active:scale-[0.98]"
 			>
 				<Wallet class="h-3.5 w-3.5" strokeWidth={2.5} />
-				<span>Hubungkan Dompet</span>
+				<span>Connect Wallet</span>
 			</button>
 		{/if}
 
@@ -232,7 +232,7 @@
 				onclick={() => (userMenuOpen = !userMenuOpen)}
 				aria-expanded={userMenuOpen}
 				aria-haspopup="menu"
-				title="Menu akun"
+				title="Account menu"
 				class="flex h-8.5 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-800 bg-[#0d131c] pr-2 pl-1 text-slate-300 transition hover:border-purple-500/45 hover:text-white"
 			>
 				{#if authStore.user?.photoURL}
@@ -280,7 +280,7 @@
 							{/if}
 							<div class="min-w-0 flex-1">
 								<div class="truncate text-xs font-bold text-white">
-									{authStore.user?.displayName ?? 'Pengguna'}
+									{authStore.user?.displayName ?? 'User'}
 								</div>
 								<div class="truncate font-mono text-[10px] text-slate-400">
 									{authStore.user?.email ?? ''}
@@ -292,19 +292,19 @@
 								<span
 									class="rounded bg-purple-500/15 px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-purple-300 uppercase"
 								>
-									Admin Master
+									Master Admin
 								</span>
 							{:else}
 								<span
 									class="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-slate-300 uppercase"
 								>
-									Pengguna
+									User
 								</span>
 							{/if}
 							<span
 								class="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-emerald-300 uppercase"
 							>
-								Aktif
+								Active
 							</span>
 						</div>
 					</div>
@@ -329,8 +329,8 @@
 							type="button"
 							onclick={handleCloudSync}
 							disabled={syncingNow}
-							title="Sinkronkan data ke cloud sekarang"
-							aria-label="Sinkronkan data ke cloud sekarang"
+							title="Sync data to the cloud now"
+							aria-label="Sync data to the cloud now"
 							class="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border border-slate-800 bg-[#080d14] text-slate-400 transition hover:border-purple-500/45 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
 						>
 							<RefreshCw class="h-3 w-3 {syncingNow ? 'animate-spin' : ''}" />
@@ -341,12 +341,12 @@
 						{#if authStore.isMaster}
 							<div class="flex items-center gap-2 text-[11px] text-slate-300">
 								<ShieldCheck class="h-3.5 w-3.5 shrink-0 text-purple-300" />
-								<span>Akses penuh tanpa batas kuota AI</span>
+								<span>Full access with no AI quota limits</span>
 							</div>
 						{:else if usage && limits}
 							<div>
 								<div class="mb-1 flex items-center justify-between text-[10px]">
-									<span class="text-slate-400">Aksi AI hari ini</span>
+									<span class="text-slate-400">AI actions today</span>
 									<span class="font-mono font-bold text-slate-200">
 										{usage.aiRuns}/{limits.dailyAiRuns}
 									</span>
@@ -364,7 +364,7 @@
 							</div>
 							<div>
 								<div class="mb-1 flex items-center justify-between text-[10px]">
-									<span class="text-slate-400">Biaya AI hari ini</span>
+									<span class="text-slate-400">AI cost today</span>
 									<span class="font-mono font-bold text-slate-200">
 										${usage.aiCostUsd.toFixed(4)} / ${limits.dailyAiCostUsd.toFixed(2)}
 									</span>
@@ -380,7 +380,7 @@
 									></div>
 								</div>
 							</div>
-							<div class="text-[10px] text-slate-500">Kuota direset pukul 00:00 WIB</div>
+							<div class="text-[10px] text-slate-500">Quota resets at 00:00 WIB</div>
 						{/if}
 					</div>
 
@@ -393,7 +393,7 @@
 								class="flex items-center gap-2 rounded-lg px-2.5 py-2 text-[11px] font-bold text-slate-300 transition hover:bg-slate-800 hover:text-white"
 							>
 								<Users class="h-3.5 w-3.5 text-amber-300" />
-								Panel Admin
+								Admin Panel
 							</a>
 						{/if}
 						<button
@@ -403,7 +403,7 @@
 							class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[11px] font-bold text-rose-300 transition hover:bg-rose-500/10 hover:text-rose-200"
 						>
 							<LogOut class="h-3.5 w-3.5" />
-							Keluar
+							Sign out
 						</button>
 					</div>
 				</div>

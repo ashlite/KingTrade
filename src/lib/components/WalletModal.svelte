@@ -13,26 +13,26 @@
 		{
 			id: 'Demo',
 			name: 'Paper Trading Wallet',
-			desc: 'Langsung latihan trading dengan saldo virtual 10,000 USDC',
+			desc: 'Start paper trading right away with a virtual 10,000 USDC balance',
 			color: '#14f195',
-			badge: 'Direkomendasikan'
+			badge: 'Recommended'
 		},
 		{
 			id: 'Phantom',
 			name: 'Phantom',
-			desc: 'Dompet browser Solana paling populer',
+			desc: 'The most popular Solana browser wallet',
 			color: '#ab9ff2'
 		},
 		{
 			id: 'Solflare',
 			name: 'Solflare',
-			desc: 'Dompet non-kustodian ekosistem Solana',
+			desc: 'Non-custodial wallet for the Solana ecosystem',
 			color: '#fc822b'
 		},
 		{
 			id: 'Backpack',
 			name: 'Backpack',
-			desc: 'Multi-chain & xNFT wallet untuk Solana',
+			desc: 'Multi-chain & xNFT wallet for Solana',
 			color: '#e33e3f'
 		}
 	];
@@ -43,7 +43,7 @@
 		class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
 		role="dialog"
 		aria-modal="true"
-		aria-label="Koneksi Dompet Solana"
+		aria-label="Solana wallet connection"
 	>
 		<div class="w-full max-w-md rounded-2xl border border-slate-800 bg-[#0d131c] p-5 shadow-2xl">
 			<div class="mb-4 flex items-center justify-between">
@@ -52,8 +52,8 @@
 						<Wallet class="h-4 w-4 text-[#06090e]" />
 					</div>
 					<div>
-						<h2 class="text-sm font-bold text-white">Dompet Solana</h2>
-						<p class="text-[11px] text-slate-400">Pilih provider untuk terhubung ke King Trade</p>
+						<h2 class="text-sm font-bold text-white">Solana Wallet</h2>
+						<p class="text-[11px] text-slate-400">Choose a provider to connect to King Trade</p>
 					</div>
 				</div>
 				<button
@@ -69,7 +69,7 @@
 					<div class="flex items-center justify-between">
 						<div>
 							<div class="text-[11px] font-semibold text-emerald-300">
-								Terhubung via {store.wallet.provider}
+								Connected via {store.wallet.provider}
 							</div>
 							<div class="mt-0.5 font-mono text-xs text-white">
 								{shortenAddress(store.wallet.address, 8, 8)}
@@ -80,7 +80,7 @@
 							class="flex cursor-pointer items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/25"
 						>
 							<LogOut class="h-3.5 w-3.5" />
-							Putuskan
+							Disconnect
 						</button>
 					</div>
 				</div>
@@ -120,7 +120,7 @@
 			<div class="mt-4 flex items-start gap-2 rounded-lg border border-slate-800/80 bg-[#070b11] p-2.5 text-[10px] text-slate-400">
 				<ShieldCheck class="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
 				<span>
-					Eksekusi order di versi ini berjalan aman dalam <strong class="text-slate-200">Mode Paper Trading</strong> — tidak ada dana asli yang ditarik dari dompet Anda.
+					Order execution in this version runs safely in <strong class="text-slate-200">Paper Trading Mode</strong> — no real funds are ever withdrawn from your wallet.
 				</span>
 			</div>
 		</div>

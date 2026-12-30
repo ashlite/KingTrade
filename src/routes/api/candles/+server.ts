@@ -28,8 +28,8 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
 	const tf: Timeframe = rawTf in BINANCE_INTERVALS ? rawTf : '15m';
 	const refPrice = Number(url.searchParams.get('price') || 0);
 
-	// Hanya token legacy yang punya pasangan Binance langsung; token lain memakai candle simulasi
-	// yang di-anchor ke harga live dari terminal (bukan meminjam candle SOL).
+	// Only legacy tokens have a direct Binance pair; other tokens use simulated candles
+	// anchored to the live price from the terminal (never borrowing SOL candles).
 	const legacyToken = INITIAL_TOKENS.find((t) => t.symbol === symbol);
 	const cacheKey = `${symbol}:${tf}`;
 	const now = Date.now();

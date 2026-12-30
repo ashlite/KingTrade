@@ -45,10 +45,10 @@ export function toAuthFailure(error: unknown): AuthFailure {
 		return failure(error.status, error.code, error.message);
 	}
 	console.error('[auth] unexpected error:', error);
-	return failure(500, 'AUTH_INTERNAL_ERROR', 'Terjadi kesalahan pada layanan autentikasi.');
+	return failure(500, 'AUTH_INTERNAL_ERROR', 'An error occurred in the authentication service.');
 }
 
-/** Endpoint publik: healthcheck, auth, webhook & cron eksternal (diverifikasi via secret di route masing-masing). */
+/** Public endpoints: healthcheck, auth, webhooks & external cron (verified via a secret in each route). */
 export function isPublicApiPath(pathname: string): boolean {
 	return (
 		pathname === '/api/health' ||
@@ -68,7 +68,7 @@ export function getBearerToken(request: Request): string | null {
 export async function verifyRequest(request: Request): Promise<VerifyResult> {
 	const token = getBearerToken(request);
 	if (!token) {
-		return failure(401, 'UNAUTHENTICATED', 'Sesi login diperlukan. Silakan masuk terlebih dahulu.');
+		return failure(401, 'UNAUTHENTICATED', 'A sign-in session is required. Please sign in first.');
 	}
 	try {
 		const user = await verifyFirebaseIdToken(token);
@@ -79,7 +79,7 @@ export async function verifyRequest(request: Request): Promise<VerifyResult> {
 }
 
 // ---------------------------------------------------------------------------
-// Profil pengguna & bootstrap Admin Master
+// User profile & Master Admin bootstrap
 // ---------------------------------------------------------------------------
 
 let masterUidCache: string | null = null;
@@ -89,9 +89,9 @@ function userDocPath(uid: string): string {
 }
 
 /**
- * Menentukan Admin Master (pengguna pertama yang berhasil login).
- * Dokumen `meta/bootstrap` dibuat dengan precondition `exists: false` sehingga
- * hanya satu pengguna yang bisa menang meski ada beberapa login bersamaan.
+ * Determines the Master Admin (the first user to sign in successfully).
+ * The `meta/bootstrap` document is created with the `exists: false` precondition so
+ * only one user can win even when several sign in at the same time.
  */
 async function resolveMasterUid(firebaseUser: VerifiedFirebaseUser): Promise<string | null> {
 	if (masterUidCache) return masterUidCache;
@@ -159,7 +159,7 @@ function docToProfile(uid: string, raw: Record<string, unknown>, today: string):
 	const displayName =
 		typeof raw.displayName === 'string' && raw.displayName.trim()
 			? raw.displayName.trim()
-			: email.split('@')[0] || 'Pengguna';
+			: email.split('@')[0] || 'User';
 	const createdAt = Number(raw.createdAt) || Date.now();
 
 	return {
@@ -181,8 +181,8 @@ function docToProfile(uid: string, raw: Record<string, unknown>, today: string):
 }
 
 /**
- * Memastikan dokumen `users/{uid}` ada, melakukan bootstrap Admin Master untuk
- * pengguna pertama, dan menyinkronkan profil dari token Firebase.
+ * Ensures the `users/{uid}` document exists, bootstraps the Master Admin for the
+ * first user, and syncs the profile from the Firebase token.
  */
 export async function ensureUserProfile(
 	firebaseUser: VerifiedFirebaseUser,
@@ -200,7 +200,7 @@ export async function ensureUserProfile(
 		const newProfile: UserProfile = {
 			uid: firebaseUser.uid,
 			email: firebaseUser.email,
-			displayName: firebaseUser.name || firebaseUser.email.split('@')[0] || 'Pengguna',
+			displayName: firebaseUser.name || firebaseUser.email.split('@')[0] || 'User',
 			photoURL: firebaseUser.picture,
 			role: isMaster ? 'admin' : 'user',
 			isMaster,
@@ -243,7 +243,7 @@ export async function ensureUserProfile(
 
 		const reloaded = await getFirestoreDocument<Record<string, unknown>>(path);
 		if (!reloaded) {
-			throw new FirebaseAdminError('FIRESTORE_ERROR', 'Gagal membuat profil pengguna.', 500);
+			throw new FirebaseAdminError('FIRESTORE_ERROR', 'Failed to create the user profile.', 500);
 		}
 		return buildContextFromRaw(firebaseUser, reloaded.data, today, options, isMaster);
 	}
@@ -262,7 +262,7 @@ async function buildContextFromRaw(
 	const profile = docToProfile(firebaseUser.uid, raw, today);
 	const patch: Record<string, unknown> = {};
 
-	// Sinkronkan identitas dari token Firebase terbaru
+	// Sync identity from the latest Firebase token
 	if (firebaseUser.email && profile.email !== firebaseUser.email) {
 		profile.email = firebaseUser.email;
 		patch.email = firebaseUser.email;
@@ -276,7 +276,7 @@ async function buildContextFromRaw(
 		patch.photoURL = firebaseUser.picture;
 	}
 
-	// Admin Master selalu aktif dengan akses penuh
+	// The Master Admin is always active with full access
 	if (isMaster) {
 		if (profile.role !== 'admin') {
 			profile.role = 'admin';
@@ -299,7 +299,7 @@ async function buildContextFromRaw(
 			patch.approvedBy = 'bootstrap';
 		}
 	} else if (profile.isMaster || profile.role === 'admin') {
-		// Hanya Admin Master yang diizinkan memiliki akses admin
+		// Only the Master Admin is allowed to have admin access
 		profile.isMaster = false;
 		profile.role = 'user';
 		patch.isMaster = false;
@@ -326,7 +326,7 @@ async function buildContextFromRaw(
 	};
 }
 
-/** Dipakai hooks.server.ts untuk seluruh endpoint `/api/*` yang tidak publik. */
+/** Used by hooks.server.ts for every non-public `/api/*` endpoint. */
 export async function authenticateApprovedRequest(request: Request): Promise<ApprovedResult> {
 	const verified = await verifyRequest(request);
 	if (!verified.ok) return verified;
@@ -337,11 +337,11 @@ export async function authenticateApprovedRequest(request: Request): Promise<App
 			return failure(
 				403,
 				'ACCOUNT_PENDING',
-				'Akun Anda masih menunggu persetujuan Admin Master.'
+				'Your account is still waiting for Master Admin approval.'
 			);
 		}
 		if (context.profile.status !== 'approved') {
-			return failure(403, 'ACCOUNT_SUSPENDED', 'Akses akun Anda sedang ditangguhkan oleh Admin Master.');
+			return failure(403, 'ACCOUNT_SUSPENDED', 'Your account access has been suspended by the Master Admin.');
 		}
 		return { ok: true, context };
 	} catch (error) {
@@ -354,7 +354,7 @@ export function getAuthContext(locals: App.Locals): AuthContext {
 	if (!context) {
 		throw new FirebaseAdminError(
 			'UNAUTHENTICATED',
-			'Konteks autentikasi tidak tersedia untuk permintaan ini.',
+			'Authentication context is not available for this request.',
 			401
 		);
 	}
@@ -362,7 +362,7 @@ export function getAuthContext(locals: App.Locals): AuthContext {
 }
 
 // ---------------------------------------------------------------------------
-// Kuota AI & pencatatan penggunaan
+// AI quota & usage recording
 // ---------------------------------------------------------------------------
 
 export function checkAiQuota(context: AuthContext): QuotaCheck {
@@ -375,20 +375,20 @@ export function checkAiQuota(context: AuthContext): QuotaCheck {
 		return failure(
 			429,
 			'AI_RUN_LIMIT',
-			`Kuota aksi AI harian Anda sudah habis (${usage.aiRuns}/${limits.dailyAiRuns}). Hubungi Admin Master untuk menaikkan limit atau coba lagi besok (reset 00:00 WIB).`
+			`Your daily AI action quota is exhausted (${usage.aiRuns}/${limits.dailyAiRuns}). Contact the Master Admin to raise the limit or try again tomorrow (resets at 00:00 WIB).`
 		);
 	}
 	if (usage.aiCostUsd >= limits.dailyAiCostUsd) {
 		return failure(
 			429,
 			'AI_COST_LIMIT',
-			`Batas biaya AI harian Anda sudah tercapai ($${usage.aiCostUsd.toFixed(4)} dari $${limits.dailyAiCostUsd.toFixed(2)}). Hubungi Admin Master untuk menaikkan limit atau coba lagi besok.`
+			`Your daily AI cost limit has been reached ($${usage.aiCostUsd.toFixed(4)} of $${limits.dailyAiCostUsd.toFixed(2)}). Contact the Master Admin to raise the limit or try again tomorrow.`
 		);
 	}
 	return { ok: true };
 }
 
-/** Menambah 1 aksi AI dan estimasi biaya ke pemakaian harian pengguna di Firestore. */
+/** Adds 1 AI action and the estimated cost to the user's daily usage in Firestore. */
 export async function recordAiUsage(uid: string, costUsd: number, runs = 1): Promise<void> {
 	try {
 		const today = todayWib();
@@ -406,12 +406,12 @@ export async function recordAiUsage(uid: string, costUsd: number, runs = 1): Pro
 		};
 		await updateFirestoreDocument(path, { usage: nextUsage }, ['usage']);
 	} catch (error) {
-		console.error('[auth] gagal mencatat penggunaan AI:', error);
+		console.error('[auth] failed to record AI usage:', error);
 	}
 }
 
 // ---------------------------------------------------------------------------
-// Manajemen pengguna oleh Admin Master
+// User management by the Master Admin
 // ---------------------------------------------------------------------------
 
 export function computeAdminStats(users: UserProfile[], today: string): AdminStats {
@@ -460,7 +460,7 @@ export interface AdminUpdateInput {
 
 function parseLimitsInput(raw: unknown): UserLimits {
 	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-		throw new FirebaseAdminError('INVALID_LIMITS', 'Format limit tidak valid.', 400);
+		throw new FirebaseAdminError('INVALID_LIMITS', 'Invalid limits format.', 400);
 	}
 	const source = raw as Record<string, unknown>;
 	const runs = Number(source.dailyAiRuns);
@@ -469,24 +469,24 @@ function parseLimitsInput(raw: unknown): UserLimits {
 	if (!Number.isFinite(runs) || !Number.isInteger(runs)) {
 		throw new FirebaseAdminError(
 			'INVALID_LIMITS',
-			'Limit aksi AI harian harus berupa bilangan bulat.',
+			'The daily AI action limit must be a whole number.',
 			400
 		);
 	}
 	if (runs < LIMIT_BOUNDS.dailyAiRuns.min || runs > LIMIT_BOUNDS.dailyAiRuns.max) {
 		throw new FirebaseAdminError(
 			'INVALID_LIMITS',
-			`Limit aksi AI harian harus di antara ${LIMIT_BOUNDS.dailyAiRuns.min} dan ${LIMIT_BOUNDS.dailyAiRuns.max}.`,
+			`The daily AI action limit must be between ${LIMIT_BOUNDS.dailyAiRuns.min} and ${LIMIT_BOUNDS.dailyAiRuns.max}.`,
 			400
 		);
 	}
 	if (!Number.isFinite(cost)) {
-		throw new FirebaseAdminError('INVALID_LIMITS', 'Limit biaya AI harian harus berupa angka.', 400);
+		throw new FirebaseAdminError('INVALID_LIMITS', 'The daily AI cost limit must be a number.', 400);
 	}
 	if (cost < LIMIT_BOUNDS.dailyAiCostUsd.min || cost > LIMIT_BOUNDS.dailyAiCostUsd.max) {
 		throw new FirebaseAdminError(
 			'INVALID_LIMITS',
-			`Limit biaya AI harian harus di antara $${LIMIT_BOUNDS.dailyAiCostUsd.min} dan $${LIMIT_BOUNDS.dailyAiCostUsd.max}.`,
+			`The daily AI cost limit must be between $${LIMIT_BOUNDS.dailyAiCostUsd.min} and $${LIMIT_BOUNDS.dailyAiCostUsd.max}.`,
 			400
 		);
 	}
@@ -503,21 +503,21 @@ export async function updateUserByAdmin(
 	input: AdminUpdateInput
 ): Promise<UserProfile> {
 	if (!targetUid || targetUid.length > 128 || targetUid.includes('/')) {
-		throw new FirebaseAdminError('INVALID_UID', 'ID pengguna tidak valid.', 400);
+		throw new FirebaseAdminError('INVALID_UID', 'Invalid user ID.', 400);
 	}
 
 	const today = todayWib();
 	const path = userDocPath(targetUid);
 	const existing = await getFirestoreDocument<Record<string, unknown>>(path);
 	if (!existing) {
-		throw new FirebaseAdminError('USER_NOT_FOUND', 'Pengguna tidak ditemukan.', 404);
+		throw new FirebaseAdminError('USER_NOT_FOUND', 'User not found.', 404);
 	}
 
 	const target = docToProfile(targetUid, existing.data, today);
 	if (target.isMaster) {
 		throw new FirebaseAdminError(
 			'MASTER_PROTECTED',
-			'Akun Admin Master tidak dapat diubah status maupun limitnya.',
+			'The Master Admin account status and limits cannot be changed.',
 			403
 		);
 	}
@@ -529,7 +529,7 @@ export async function updateUserByAdmin(
 		if (input.status !== 'approved' && input.status !== 'suspended') {
 			throw new FirebaseAdminError(
 				'INVALID_STATUS',
-				'Status harus "approved" atau "suspended".',
+				'Status must be "approved" or "suspended".',
 				400
 			);
 		}
@@ -550,7 +550,7 @@ export async function updateUserByAdmin(
 	}
 
 	if (Object.keys(patch).length === 0) {
-		throw new FirebaseAdminError('NO_CHANGES', 'Tidak ada perubahan yang dikirim.', 400);
+		throw new FirebaseAdminError('NO_CHANGES', 'No changes were sent.', 400);
 	}
 
 	target.updatedAt = now;

@@ -62,10 +62,10 @@
 	});
 
 	const filters: Array<{ key: FilterKey; label: string; icon: typeof Users }> = [
-		{ key: 'all', label: 'Semua', icon: Users },
-		{ key: 'pending', label: 'Menunggu', icon: Clock },
-		{ key: 'approved', label: 'Aktif', icon: UserCheck },
-		{ key: 'suspended', label: 'Ditangguhkan', icon: UserX }
+		{ key: 'all', label: 'All', icon: Users },
+		{ key: 'pending', label: 'Pending', icon: Clock },
+		{ key: 'approved', label: 'Active', icon: UserCheck },
+		{ key: 'suspended', label: 'Suspended', icon: UserX }
 	];
 
 	function filterCount(key: FilterKey): number {
@@ -80,7 +80,7 @@
 		try {
 			const response = await apiFetch('/api/admin/users');
 			if (!response.ok) {
-				const err = await readApiError(response, 'Gagal memuat daftar pengguna.');
+				const err = await readApiError(response, 'Failed to load the user list.');
 				error = err.error;
 				return;
 			}
@@ -88,7 +88,7 @@
 			users = data.users;
 			today = data.today;
 		} catch {
-			error = 'Tidak dapat menghubungi server. Periksa koneksi lalu coba lagi.';
+			error = 'Could not reach the server. Check your connection and try again.';
 		} finally {
 			loading = false;
 			refreshing = false;
@@ -125,14 +125,14 @@
 				<div>
 					<div class="flex flex-wrap items-center gap-2">
 						<h1 class="text-base font-extrabold tracking-tight text-white">
-							Manajemen Pengguna &amp; Akses
+							User &amp; Access Management
 						</h1>
 						<span class="rounded bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
-							Admin Master
+							Master Admin
 						</span>
 					</div>
 					<p class="mt-0.5 text-xs text-slate-400">
-						Setujui pengguna baru dan atur batas kuota AI harian. Data pengguna tersimpan di Cloud
+						Approve new users and set daily AI quota limits. User data is stored in Cloud
 						Firestore.
 					</p>
 				</div>
@@ -142,7 +142,7 @@
 				<span
 					class="hidden rounded-lg border border-slate-800 bg-[#070b11] px-3 py-1.5 font-mono text-[10px] text-slate-400 sm:inline-block"
 				>
-					Hari ini (WIB): {today || '—'}
+					Today (WIB): {today || '—'}
 				</span>
 				{#if authStore.isAdmin}
 					<button
@@ -152,7 +152,7 @@
 						class="flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-800 bg-[#0d131c] px-3 text-xs font-bold text-slate-300 transition hover:border-slate-700 hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
 					>
 						<RefreshCw class="h-3.5 w-3.5 {refreshing ? 'animate-spin text-emerald-400' : ''}" />
-						<span>Muat Ulang</span>
+						<span>Reload</span>
 					</button>
 				{/if}
 			</div>
@@ -167,82 +167,82 @@
 				>
 					<ShieldAlert class="h-6 w-6 text-rose-300" />
 				</div>
-				<h2 class="text-sm font-extrabold text-white">Akses khusus Admin Master</h2>
+				<h2 class="text-sm font-extrabold text-white">Master Admin access only</h2>
 				<p class="max-w-md text-xs leading-relaxed text-slate-400">
-					Halaman ini hanya dapat dibuka oleh Admin Master (pengguna pertama yang masuk). Hubungi
-					Admin Master bila Anda memerlukan perubahan akses atau limit kuota.
+					This page can only be opened by the Master Admin (the first user to sign in). Contact the
+					Master Admin if you need access or quota limit changes.
 				</p>
 				<a
 					href="/"
 					class="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#121924] px-4 py-2 text-xs font-bold text-slate-200 transition hover:border-slate-600 hover:text-white"
 				>
 					<ArrowLeft class="h-3.5 w-3.5" />
-					Kembali ke Terminal
+					Back to Terminal
 				</a>
 			</section>
 		{:else}
-			<!-- Banner Admin Master -->
+			<!-- Master Admin banner -->
 			<section
 				class="flex items-start gap-2.5 rounded-2xl border border-purple-500/25 bg-gradient-to-r from-purple-500/10 via-[#0b1017] to-emerald-500/5 p-3.5"
 			>
 				<ShieldCheck class="mt-0.5 h-4 w-4 shrink-0 text-purple-300" />
 				<p class="text-[11px] leading-relaxed text-slate-300">
-					Anda adalah <strong class="text-purple-200">Admin Master</strong> — pengguna pertama yang
-					memasuki aplikasi ini dan tidak dapat ditangguhkan. Akun baru berstatus
-					<strong class="text-amber-300">Menunggu</strong> hingga Anda menyetujuinya, dan Anda dapat
-					mengatur limit <strong class="text-slate-100">aksi AI</strong> serta
-					<strong class="text-slate-100">estimasi biaya OpenRouter</strong> harian per pengguna.
-					Kuota direset setiap pukul 00:00 WIB.
+					You are the <strong class="text-purple-200">Master Admin</strong> — the first user to
+					enter this app, and you cannot be suspended. New accounts stay
+					<strong class="text-amber-300">Pending</strong> until you approve them, and you can set the
+					daily <strong class="text-slate-100">AI action</strong> and
+					<strong class="text-slate-100">estimated OpenRouter cost</strong> limits per user.
+					Quota resets every day at 00:00 WIB.
 				</p>
 			</section>
 
-			<!-- Statistik -->
+			<!-- Stats -->
 			<section class="grid grid-cols-2 gap-3 lg:grid-cols-5">
 				<div class="rounded-xl border border-slate-800/80 bg-[#0b1017] p-3.5">
 					<div class="flex items-center justify-between">
-						<span class="text-[10px] font-semibold tracking-wider text-slate-500 uppercase">Total Pengguna</span>
+						<span class="text-[10px] font-semibold tracking-wider text-slate-500 uppercase">Total Users</span>
 						<Users class="h-3.5 w-3.5 text-slate-400" />
 					</div>
 					<div class="mt-1.5 font-mono text-xl font-extrabold text-white">{stats.total}</div>
-					<div class="mt-0.5 text-[10px] text-slate-500">Terdaftar di Firestore</div>
+					<div class="mt-0.5 text-[10px] text-slate-500">Registered in Firestore</div>
 				</div>
 				<div class="rounded-xl border border-amber-500/25 bg-[#0b1017] p-3.5">
 					<div class="flex items-center justify-between">
-						<span class="text-[10px] font-semibold tracking-wider text-amber-300/80 uppercase">Menunggu</span>
+						<span class="text-[10px] font-semibold tracking-wider text-amber-300/80 uppercase">Pending</span>
 						<Clock class="h-3.5 w-3.5 text-amber-300" />
 					</div>
 					<div class="mt-1.5 font-mono text-xl font-extrabold text-amber-200">{stats.pending}</div>
-					<div class="mt-0.5 text-[10px] text-slate-500">Perlu persetujuan</div>
+					<div class="mt-0.5 text-[10px] text-slate-500">Need approval</div>
 				</div>
 				<div class="rounded-xl border border-emerald-500/25 bg-[#0b1017] p-3.5">
 					<div class="flex items-center justify-between">
-						<span class="text-[10px] font-semibold tracking-wider text-emerald-300/80 uppercase">Aktif</span>
+						<span class="text-[10px] font-semibold tracking-wider text-emerald-300/80 uppercase">Active</span>
 						<UserCheck class="h-3.5 w-3.5 text-emerald-300" />
 					</div>
 					<div class="mt-1.5 font-mono text-xl font-extrabold text-emerald-200">{stats.approved}</div>
-					<div class="mt-0.5 text-[10px] text-slate-500">Dapat mengakses aplikasi</div>
+					<div class="mt-0.5 text-[10px] text-slate-500">Can access the app</div>
 				</div>
 				<div class="rounded-xl border border-rose-500/25 bg-[#0b1017] p-3.5">
 					<div class="flex items-center justify-between">
-						<span class="text-[10px] font-semibold tracking-wider text-rose-300/80 uppercase">Ditangguhkan</span>
+						<span class="text-[10px] font-semibold tracking-wider text-rose-300/80 uppercase">Suspended</span>
 						<UserX class="h-3.5 w-3.5 text-rose-300" />
 					</div>
 					<div class="mt-1.5 font-mono text-xl font-extrabold text-rose-200">{stats.suspended}</div>
-					<div class="mt-0.5 text-[10px] text-slate-500">Akses dicabut sementara</div>
+					<div class="mt-0.5 text-[10px] text-slate-500">Access temporarily revoked</div>
 				</div>
 				<div class="col-span-2 rounded-xl border border-slate-800/80 bg-[#0b1017] p-3.5 lg:col-span-1">
 					<div class="flex items-center justify-between">
-						<span class="text-[10px] font-semibold tracking-wider text-slate-500 uppercase">AI Hari Ini</span>
+						<span class="text-[10px] font-semibold tracking-wider text-slate-500 uppercase">AI Today</span>
 						<Bot class="h-3.5 w-3.5 text-purple-300" />
 					</div>
 					<div class="mt-1.5 font-mono text-xl font-extrabold text-white">{stats.aiRunsToday}</div>
 					<div class="mt-0.5 text-[10px] text-slate-500">
-						aksi • est. ${stats.aiCostUsdToday.toFixed(4)}
+						actions • est. ${stats.aiCostUsdToday.toFixed(4)}
 					</div>
 				</div>
 			</section>
 
-			<!-- Filter & Pencarian -->
+			<!-- Filters & search -->
 			<section class="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
 				<div class="flex flex-wrap items-center gap-1.5">
 					{#each filters as item (item.key)}
@@ -267,8 +267,8 @@
 					<input
 						type="search"
 						bind:value={query}
-						placeholder="Cari nama, email, atau UID..."
-						aria-label="Cari pengguna"
+						placeholder="Search name, email or UID..."
+						aria-label="Search users"
 						class="h-9 w-full rounded-xl border border-slate-800 bg-[#0b1017] pr-3 pl-9 text-xs text-slate-100 placeholder:text-slate-600 focus:border-purple-500/60 focus:outline-none"
 					/>
 				</div>
@@ -288,7 +288,7 @@
 						onclick={() => loadUsers(true)}
 						class="cursor-pointer rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-[11px] font-bold text-rose-200 hover:bg-rose-500/20"
 					>
-						Coba Lagi
+						Try Again
 					</button>
 				</div>
 			{/if}
@@ -298,18 +298,18 @@
 					class="flex items-center justify-center gap-2 rounded-2xl border border-slate-800/80 bg-[#0b1017] px-4 py-12 text-xs font-semibold text-slate-400"
 				>
 					<LoaderCircle class="h-4 w-4 animate-spin text-purple-300" />
-					<span>Memuat daftar pengguna dari Firestore...</span>
+					<span>Loading the user list from Firestore...</span>
 				</div>
 			{:else if filteredUsers.length === 0}
 				<div
 					class="flex flex-col items-center justify-center gap-2 rounded-2xl border border-slate-800/80 bg-[#0b1017] px-4 py-12 text-center"
 				>
 					<Sparkles class="h-6 w-6 text-slate-500" />
-					<h2 class="text-sm font-bold text-white">Tidak ada pengguna yang cocok</h2>
+					<h2 class="text-sm font-bold text-white">No matching users</h2>
 					<p class="max-w-sm text-xs text-slate-400">
 						{query.trim()
-							? 'Coba kata kunci lain atau ubah filter status.'
-							: 'Belum ada pengguna pada filter ini.'}
+							? 'Try another keyword or change the status filter.'
+							: 'There are no users in this filter yet.'}
 					</p>
 				</div>
 			{:else}
@@ -323,8 +323,8 @@
 			<footer
 				class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/70 pt-3 pb-2 text-[10px] text-slate-500"
 			>
-				<span>Data pengguna &amp; pemakaian AI tersimpan di Cloud Firestore (koleksi users).</span>
-				<span class="font-mono">King Trade v{APP_VERSION} • Admin Master</span>
+				<span>User data &amp; AI usage are stored in Cloud Firestore (users collection).</span>
+				<span class="font-mono">King Trade v{APP_VERSION} • Master Admin</span>
 			</footer>
 		{/if}
 	</main>

@@ -22,7 +22,7 @@ export function getFirebaseWebConfig(): FirebaseWebConfig {
 	};
 }
 
-/** Daftar nama env publik yang belum diisi (untuk layar panduan setup). */
+/** Names of public env variables that are still empty (for the setup guide screen). */
 export function getMissingFirebasePublicEnv(): string[] {
 	const entries: Array<[string, string]> = [
 		['PUBLIC_FIREBASE_API_KEY', PUBLIC_FIREBASE_API_KEY],
@@ -40,15 +40,15 @@ export function isFirebaseClientConfigured(): boolean {
 let authInstance: Promise<Auth> | null = null;
 
 /**
- * Inisialisasi Firebase Auth secara lazy (hanya di browser) memakai dynamic import
- * agar SDK Firebase tidak dieksekusi saat SSR.
+ * Lazily initializes Firebase Auth (browser only) with a dynamic import so the
+ * Firebase SDK is never executed during SSR.
  */
 export async function getFirebaseClientAuth(): Promise<Auth> {
 	if (typeof window === 'undefined') {
-		throw new Error('Firebase Auth hanya tersedia di browser.');
+		throw new Error('Firebase Auth is only available in the browser.');
 	}
 	if (!isFirebaseClientConfigured()) {
-		throw new Error('Konfigurasi Firebase Web belum lengkap.');
+		throw new Error('The Firebase Web configuration is incomplete.');
 	}
 	if (!authInstance) {
 		authInstance = (async () => {
@@ -59,7 +59,7 @@ export async function getFirebaseClientAuth(): Promise<Auth> {
 			try {
 				await setPersistence(auth, browserLocalPersistence);
 			} catch {
-				// Gunakan persistensi default browser bila gagal.
+				// Fall back to the browser's default persistence when this fails.
 			}
 			return auth;
 		})().catch((error) => {

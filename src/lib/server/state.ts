@@ -13,7 +13,7 @@ export interface StoredUserState {
 	updatedAt: number | null;
 }
 
-/** Batas aman di bawah limit dokumen Firestore (1 MiB). */
+/** Safe limit below the Firestore document limit (1 MiB). */
 const MAX_STATE_BYTES = 800 * 1024;
 
 export function isStateSection(value: string): value is StateSection {
@@ -40,7 +40,7 @@ export async function getUserState(uid: string, section: StateSection): Promise<
 				data = parsed as Record<string, unknown>;
 			}
 		} catch {
-			// Data korup di Firestore dianggap belum ada; klien akan menimpa dengan state berikutnya.
+			// Corrupt Firestore data is treated as missing; the client will overwrite it with the next state.
 			data = null;
 		}
 	}
@@ -59,19 +59,19 @@ export async function saveUserState(
 	data: Record<string, unknown>
 ): Promise<{ updatedAt: number }> {
 	if (!data || typeof data !== 'object' || Array.isArray(data)) {
-		throw new FirebaseAdminError('INVALID_STATE', 'Format state tidak valid.', 400);
+		throw new FirebaseAdminError('INVALID_STATE', 'Invalid state format.', 400);
 	}
 
 	let json: string;
 	try {
 		json = JSON.stringify(data);
 	} catch {
-		throw new FirebaseAdminError('INVALID_STATE', 'State tidak dapat diserialisasi.', 400);
+		throw new FirebaseAdminError('INVALID_STATE', 'State could not be serialized.', 400);
 	}
 	if (Buffer.byteLength(json, 'utf8') > MAX_STATE_BYTES) {
 		throw new FirebaseAdminError(
 			'STATE_TOO_LARGE',
-			'Data state melebihi batas 800 KB. Reset riwayat atau kurangi data.',
+			'The state data exceeds the 800 KB limit. Reset history or reduce the data.',
 			413
 		);
 	}

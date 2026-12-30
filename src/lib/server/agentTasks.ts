@@ -66,7 +66,7 @@ export async function runOpportunityScanTask(
 	fetchFn: typeof fetch
 ): Promise<TaskResult<OpportunityScanOutput>> {
 	const rawTokens = Array.isArray(body.tokens) ? body.tokens : [];
-	const cfg = body.moduleConfig ?? ROUTING_PRESETS.seimbang.opportunity_scanner;
+	const cfg = body.moduleConfig ?? ROUTING_PRESETS.balanced.opportunity_scanner;
 	const rulesText = (body.playbookRules ?? [])
 		.filter((r) => r.targetModule === 'opportunity_scanner')
 		.map((r) => `- ${r.rule}`)
@@ -93,8 +93,8 @@ export async function runOpportunityScanTask(
 	const quota = checkAiQuota(auth);
 	if (!quota.ok) return quotaFailure(quota);
 
-	const systemPrompt = `Anda adalah modul opportunity_scanner King Trade untuk ekosistem Solana. Kembalikan JSON valid saja tanpa markdown: {"candidates":[{"symbol":"SOL","score":0-100,"catalyst":"...","riskNote":"..."}]}. Gunakan Bahasa Indonesia singkat dan tajam.${rulesText ? `\nPlaybook aktif:\n${rulesText}` : ''}`;
-	const userPrompt = `Pilih 4 peluang trading terbaik dari data pasar Solana berikut:\n${JSON.stringify(preFiltered)}`;
+	const systemPrompt = `You are King Trade's opportunity_scanner module for the Solana ecosystem. Return valid JSON only, without markdown: {"candidates":[{"symbol":"SOL","score":0-100,"catalyst":"...","riskNote":"..."}]}. Keep it brief, sharp and in English.${rulesText ? `\nActive playbook:\n${rulesText}` : ''}`;
+	const userPrompt = `Pick the 4 best trading opportunities from the following Solana market data:\n${JSON.stringify(preFiltered)}`;
 
 	const llm = await callOpenRouterChat(fetchFn, cfg, systemPrompt, userPrompt);
 	const costUsd = llm.ok ? llm.estimatedCostUsd : 0;
@@ -118,8 +118,8 @@ export async function runOpportunityScanTask(
 						change24h: t.change24h,
 						volume24h: t.volume24h,
 						liquidity: t.liquidity,
-						catalyst: c.catalyst || 'Rasio volume/likuiditas menarik.',
-						riskNote: c.riskNote || 'Pantau volatilitas intraday.',
+						catalyst: c.catalyst || 'Attractive volume/liquidity ratio.',
+						riskNote: c.riskNote || 'Watch intraday volatility.',
 						source: 'daily-scan' as const,
 						createdAt: Date.now(),
 						status: 'queued' as const
@@ -153,14 +153,14 @@ export async function runOpportunityScanTask(
 		const score = Math.max(48, Math.min(94, Math.round(baseScore)));
 		const catalyst =
 			t.change24h >= 2
-				? `Momentum naik ${t.change24h.toFixed(2)}% dengan rasio Vol/Likuiditas ${volLiqRatio.toFixed(1)}x.`
+				? `Rising momentum of ${t.change24h.toFixed(2)}% with a Vol/Liquidity ratio of ${volLiqRatio.toFixed(1)}x.`
 				: t.change24h <= -2
-					? `Potensi rebound teknikal setelah koreksi ${t.change24h.toFixed(2)}% dengan likuiditas kuat.`
-					: `Konsolidasi ketat pada likuiditas $${(t.liquidity / 1_000_000).toFixed(1)}M; siap breakout.`;
+					? `Potential technical rebound after a ${t.change24h.toFixed(2)}% correction with strong liquidity.`
+					: `Tight consolidation at $${(t.liquidity / 1_000_000).toFixed(1)}M liquidity; ready for a breakout.`;
 		const riskNote =
 			t.category === 'Meme'
-				? 'Volatilitas tinggi — wajib jaga slippage & ukuran posisi.'
-				: 'Pantau konfirmasi volume sebelum mengejar harga.';
+				? 'High volatility — slippage and position size must be controlled.'
+				: 'Watch for volume confirmation before chasing the price.';
 
 		return {
 			id: `opp-${now}-${t.symbol}-${idx}`,
@@ -231,7 +231,7 @@ export async function runWhaleAnalyzeTask(
 		(signal.side !== 'buy' && signal.side !== 'sell') ||
 		!Number.isFinite(Number(signal.usdValue))
 	) {
-		return taskFailure(400, 'WHALE_SIGNAL_INVALID', 'Data sinyal trading whale tidak valid.');
+		return taskFailure(400, 'WHALE_SIGNAL_INVALID', 'Invalid whale trading signal data.');
 	}
 
 	const quota = checkAiQuota(auth);
@@ -248,11 +248,11 @@ export async function runWhaleAnalyzeTask(
 		.filter((rule) => rule.targetModule === 'smart_money' || rule.targetModule === 'trading_chair')
 		.map((rule) => `- [${rule.targetModule}] ${rule.rule}`)
 		.join('\n');
-	const cfg = body.moduleConfig ?? ROUTING_PRESETS.seimbang.smart_money;
+	const cfg = body.moduleConfig ?? ROUTING_PRESETS.balanced.smart_money;
 
-	const systemPrompt = `Anda adalah modul smart_money / Whale Scrapper King Trade untuk Solana. Analisa notifikasi trading wallet whale dan tentukan implikasi sinyalnya. Balas JSON valid saja tanpa markdown: {"stance":"BULLISH|BEARISH|CAUTIOUS|NEUTRAL","summary":"...","keyPoints":["...","..."]}. Bahasa Indonesia ringkas, objektif, dan sebutkan risiko bila ada.${ruleLines ? `\nPlaybook aktif:\n${ruleLines}` : ''}`;
+	const systemPrompt = `You are King Trade's smart_money / Whale Scrapper module for Solana. Analyze the whale wallet trading notification and determine the signal's implication. Reply with valid JSON only, without markdown: {"stance":"BULLISH|BEARISH|CAUTIOUS|NEUTRAL","summary":"...","keyPoints":["...","..."]}. Be concise, objective, in English, and mention risks when present.${ruleLines ? `\nActive playbook:\n${ruleLines}` : ''}`;
 
-	const userPrompt = `Sinyal trading wallet whale: ${JSON.stringify({
+	const userPrompt = `Whale wallet trading signal: ${JSON.stringify({
 		walletLabel,
 		walletWinRatePct: winRatePct,
 		symbol,
@@ -281,23 +281,23 @@ export async function runWhaleAnalyzeTask(
 				? 'BEARISH'
 				: 'CAUTIOUS';
 
-	const actionLabel = side === 'buy' ? 'membeli' : 'menjual';
+	const actionLabel = side === 'buy' ? 'bought' : 'sold';
 	const fallbackSummary =
 		side === 'buy'
-			? `${walletLabel} (WR ${winRatePct}%) ${actionLabel} ${symbol} senilai $${usdValue.toLocaleString('en-US')} di harga $${entryPrice || market.price || '-'}. Sinyal akumulasi ${fallbackStance === 'BULLISH' ? 'kuat dan layak diverifikasi melalui debat multi-agen' : 'perlu dikonfirmasi karena win rate/ukuran transaksi belum dominan'}.`
-			: `${walletLabel} (WR ${winRatePct}%) ${actionLabel} ${symbol} senilai $${usdValue.toLocaleString('en-US')}. Perhatikan potensi tekanan jual jangka pendek sebelum mengikuti sinyal.`;
+			? `${walletLabel} (WR ${winRatePct}%) ${actionLabel} ${symbol} worth $${usdValue.toLocaleString('en-US')} at $${entryPrice || market.price || '-'}. The accumulation signal is ${fallbackStance === 'BULLISH' ? 'strong and worth verifying through a multi-agent debate' : 'worth confirming because the win rate/transaction size is not dominant yet'}.`
+			: `${walletLabel} (WR ${winRatePct}%) ${actionLabel} ${symbol} worth $${usdValue.toLocaleString('en-US')}. Watch for short-term selling pressure before following the signal.`;
 
 	const fallbackKeyPoints =
 		side === 'buy'
 			? [
-					`Nilai transaksi $${usdValue.toLocaleString('en-US')} • Win rate wallet ${winRatePct}%`,
+					`Transaction value $${usdValue.toLocaleString('en-US')} • Wallet win rate ${winRatePct}%`,
 					market.liquidity
-						? `Likuiditas token $${Math.round(Number(market.liquidity)).toLocaleString('en-US')}`
-						: 'Wajib cek risiko kontrak & anti-chase sebelum entry'
+						? `Token liquidity $${Math.round(Number(market.liquidity)).toLocaleString('en-US')}`
+						: 'Check contract risk & anti-chase before entering'
 				]
 			: [
-					`Distribusi ${symbol} senilai $${usdValue.toLocaleString('en-US')} oleh wallet WR ${winRatePct}%`,
-					'Evaluasi ulang tesis posisi & disiplin stop-loss'
+					`Distribution of ${symbol} worth $${usdValue.toLocaleString('en-US')} by a wallet with WR ${winRatePct}%`,
+					'Re-evaluate the position thesis & stop-loss discipline'
 				];
 
 	const stance =
@@ -368,9 +368,9 @@ export async function runDebateTradeTask(
 	const executionMode: AgentExecutionMode = body.executionMode ?? 'semi-auto';
 	const trigger = body.trigger ?? {
 		source: 'manual',
-		detail: `Permintaan diskusi manual untuk ${symbol}.`
+		detail: `Manual discussion request for ${symbol}.`
 	};
-	const configs = body.moduleConfigs ?? ROUTING_PRESETS.seimbang;
+	const configs = body.moduleConfigs ?? ROUTING_PRESETS.balanced;
 	const g = body.guardrails ?? {
 		minConfidence: 70,
 		maxPositionPct: 10,
@@ -418,8 +418,8 @@ export async function runDebateTradeTask(
 		fallbackObj: { stance: DebateMessage['stance']; summary: string; keyPoints: string[] }
 	): Promise<DebateMessage> => {
 		const cfg = configs[moduleId];
-		const sys = `Anda adalah modul ${moduleId} di King Trade Agentic Auto-Trader (Solana). ${roleDesc} Balas JSON valid saja: {"stance":"BULLISH|BEARISH|CAUTIOUS|NEUTRAL|BUY|SELL|HOLD","summary":"...","keyPoints":["...","..."]}. Bahasa Indonesia ringkas.${playbookText ? `\nPlaybook aktif v${playbookVersion}:\n${playbookText}` : ''}`;
-		const res = await callOpenRouterChat(fetchFn, cfg, sys, `Konteks pasar: ${contextBlob}`);
+		const sys = `You are the ${moduleId} module in King Trade Agentic Auto-Trader (Solana). ${roleDesc} Reply with valid JSON only: {"stance":"BULLISH|BEARISH|CAUTIOUS|NEUTRAL|BUY|SELL|HOLD","summary":"...","keyPoints":["...","..."]}. Keep it concise and in English.${playbookText ? `\nActive playbook v${playbookVersion}:\n${playbookText}` : ''}`;
+		const res = await callOpenRouterChat(fetchFn, cfg, sys, `Market context: ${contextBlob}`);
 		if (res.ok) {
 			anyLive = true;
 			totalTokens += res.tokens;
@@ -491,36 +491,36 @@ export async function runDebateTradeTask(
 			);
 
 	const [riskMsg, techMsg, smartMsg] = await Promise.all([
-		callStage('token_risk', 'Periksa keamanan likuiditas & beri veto jika kritis.', {
+		callStage('token_risk', 'Check liquidity safety and veto if critical.', {
 			stance: riskVeto ? 'BEARISH' : category === 'Meme' ? 'CAUTIOUS' : 'NEUTRAL',
 			summary: riskVeto
-				? `VETO RISIKO: Likuiditas ${symbol} terlalu tipis ($${Math.round(liquidity / 1000)}K).`
-				: `Likuiditas ${symbol} memadai ($${(liquidity / 1_000_000).toFixed(1)}M). Tidak ada indikasi rug-pull kritis pada pemeriksaan cepat.`,
+				? `RISK VETO: ${symbol} liquidity is too thin ($${Math.round(liquidity / 1000)}K).`
+				: `${symbol} liquidity is adequate ($${(liquidity / 1_000_000).toFixed(1)}M). No critical rug-pull indication in the quick check.`,
 			keyPoints: [
-				`Likuiditas pool: $${(liquidity / 1_000_000).toFixed(2)}M`,
+				`Pool liquidity: $${(liquidity / 1_000_000).toFixed(2)}M`,
 				category === 'Meme'
-					? 'Kategori Meme: waspadai lonjakan volatilitas'
-					: 'Profil risiko kontrak relatif sehat'
+					? 'Meme category: watch for volatility spikes'
+					: 'Contract risk profile is relatively healthy'
 			]
 		}),
-		callStage('technical_analyst', 'Analisa struktur harga, volume, dan momentum.', {
+		callStage('technical_analyst', 'Analyze price structure, volume and momentum.', {
 			stance: techBullish ? 'BULLISH' : change24h < -3 ? 'BEARISH' : 'CAUTIOUS',
-			summary: `Rasio Vol/Likuiditas ${volLiq.toFixed(1)}x dengan perubahan 24 jam ${change24h >= 0 ? '+' : ''}${change24h.toFixed(2)}%. ${techBullish ? 'Arus likuiditas mendukung potensi kelanjutan tren.' : 'Momentum masih butuh konfirmasi breakout.'}`,
+			summary: `Vol/Liquidity ratio ${volLiq.toFixed(1)}x with a 24-hour change of ${change24h >= 0 ? '+' : ''}${change24h.toFixed(2)}%. ${techBullish ? 'Liquidity flow supports a potential trend continuation.' : 'Momentum still needs breakout confirmation.'}`,
 			keyPoints: [
-				`Volume 24j: $${(volume24h / 1_000_000).toFixed(1)}M`,
-				techBullish ? 'Struktur momentum konstruktif' : 'Rawan sideways/retest support'
+				`24h volume: $${(volume24h / 1_000_000).toFixed(1)}M`,
+				techBullish ? 'Constructive momentum structure' : 'Prone to sideways movement/support retest'
 			]
 		}),
-		callStage('smart_money', 'Nilai kekuatan sinyal whale / arus smart money.', {
+		callStage('smart_money', 'Assess the strength of the whale / smart money flow signal.', {
 			stance: isWhale ? 'BULLISH' : 'NEUTRAL',
 			summary: isWhale
-				? `Terdeteksi akumulasi whale $${Math.round(trigger.whaleBuyUsd ?? 0).toLocaleString('en-US')} pada ${symbol}; selisih harga saat ini ${chasePct >= 0 ? '+' : ''}${chasePct.toFixed(2)}%.`
-				: `Belum ada lonjakan akumulasi whale baru untuk ${symbol}, namun partisipasi pasar tetap stabil.`,
+				? `Detected whale accumulation of $${Math.round(trigger.whaleBuyUsd ?? 0).toLocaleString('en-US')} in ${symbol}; current price difference ${chasePct >= 0 ? '+' : ''}${chasePct.toFixed(2)}%.`
+				: `No new whale accumulation spike for ${symbol}, but market participation remains stable.`,
 			keyPoints: [
-				isWhale ? `Trigger: ${trigger.detail}` : 'Tidak ada peringatan distribusi ekstrem',
+				isWhale ? `Trigger: ${trigger.detail}` : 'No extreme distribution warning',
 				isWhale
-					? `Jarak harga dari entry whale: ${chasePct.toFixed(2)}%`
-					: 'Pantau pergerakan dompet referensi'
+					? `Price distance from whale entry: ${chasePct.toFixed(2)}%`
+					: 'Watch the reference wallet movements'
 			]
 		})
 	]);
@@ -531,28 +531,28 @@ export async function runDebateTradeTask(
 
 	// Round 2: Bull vs Bear debate
 	const [bullMsg, bearMsg] = await Promise.all([
-		callStage('debate_bull', 'Buat argumen terkuat untuk peluang masuk posisi (BUY/HOLD).', {
+		callStage('debate_bull', 'Build the strongest case for entering a position (BUY/HOLD).', {
 			stance: 'BULLISH',
-			summary: `${symbol} menawarkan setup rasio risiko-imbal hasil menarik didukung ${isWhale ? 'konfirmasi akumulasi whale dan ' : ''}kedalaman pasar $${(liquidity / 1_000_000).toFixed(1)}M.`,
+			summary: `${symbol} offers an attractive risk-reward setup supported by ${isWhale ? 'whale accumulation confirmation and ' : ''}market depth of $${(liquidity / 1_000_000).toFixed(1)}M.`,
 			keyPoints: [
-				`Target take-profit bertahap di +${category === 'Meme' ? '12' : '7.5'}%`,
-				`Volume harian aktif (${volLiq.toFixed(1)}x likuiditas)`
+				`Staged take-profit target at +${category === 'Meme' ? '12' : '7.5'}%`,
+				`Active daily volume (${volLiq.toFixed(1)}x liquidity)`
 			]
 		}),
-		callStage('debate_bear', 'Bantah argumen Bull dan soroti risiko pullback/likuiditas.', {
+		callStage('debate_bear', 'Challenge the Bull case and highlight pullback/liquidity risk.', {
 			stance:
 				riskVeto || chasePct > g.whaleAntiChasePct || category === 'Meme'
 					? 'BEARISH'
 					: 'CAUTIOUS',
 			summary:
 				chasePct > g.whaleAntiChasePct
-					? `Harga sudah naik +${chasePct.toFixed(2)}% dari entry whale — rawan menjadi exit liquidity jika mengejar posisi sekarang.`
-					: `Tetap waspada terhadap pullback mendadak dan batasi ukuran posisi maksimal ${Math.min(g.maxPositionPct, category === 'Meme' ? 5 : 8)}% dengan stop-loss ketat.`,
+					? `The price is already up +${chasePct.toFixed(2)}% from the whale entry — chasing now risks becoming exit liquidity.`
+					: `Stay alert for a sudden pullback and cap position size at ${Math.min(g.maxPositionPct, category === 'Meme' ? 5 : 8)}% with a tight stop-loss.`,
 			keyPoints: [
 				category === 'Meme'
-					? 'Drawdown intraday memecoin bisa melebihi 10%'
-					: 'Konfirmasi support diperlukan bila volume melemah',
-				`Disiplin stop-loss di -${category === 'Meme' ? '4.5' : '3.5'}%`
+					? 'Intraday memecoin drawdown can exceed 10%'
+					: 'Support confirmation needed if volume weakens',
+				`Stop-loss discipline at -${category === 'Meme' ? '4.5' : '3.5'}%`
 			]
 		})
 	]);
@@ -562,8 +562,8 @@ export async function runDebateTradeTask(
 
 	// Round 3: Trading Chair decision
 	const chairCfg = configs.trading_chair;
-	const chairSys = `Anda adalah trading_chair King Trade. Sintesis seluruh argumen Round 1 & 2 dan keluarkan JSON valid saja: {"action":"BUY|SELL|HOLD","confidence":0-100,"allocationPct":1-10,"slippagePct":0.1-1,"stopLossPct":2-10,"takeProfitPct":4-20,"reasoning":"..."}. Bahasa Indonesia.${playbookText ? `\nPlaybook aktif v${playbookVersion}:\n${playbookText}` : ''}`;
-	const chairPrompt = `Konteks: ${contextBlob}\nRingkasan Debat: ${JSON.stringify([riskMsg, techMsg, smartMsg, bullMsg, bearMsg].map((m) => ({ m: m.module, stance: m.stance, s: m.summary })))}`;
+	const chairSys = `You are King Trade's trading_chair. Synthesize all Round 1 & 2 arguments and output valid JSON only: {"action":"BUY|SELL|HOLD","confidence":0-100,"allocationPct":1-10,"slippagePct":0.1-1,"stopLossPct":2-10,"takeProfitPct":4-20,"reasoning":"..."}. Answer in English.${playbookText ? `\nActive playbook v${playbookVersion}:\n${playbookText}` : ''}`;
+	const chairPrompt = `Context: ${contextBlob}\nDebate summary: ${JSON.stringify([riskMsg, techMsg, smartMsg, bullMsg, bearMsg].map((m) => ({ m: m.module, stance: m.stance, s: m.summary })))}`;
 	const chairRes = await callOpenRouterChat(fetchFn, chairCfg, chairSys, chairPrompt);
 
 	let decision: DebateDecision = {
@@ -574,8 +574,8 @@ export async function runDebateTradeTask(
 		stopLossPct: category === 'Meme' ? 4.5 : 3.5,
 		takeProfitPct: category === 'Meme' ? 12 : 8,
 		reasoning: riskVeto
-			? `Ditolak oleh hak VETO risiko likuiditas.`
-			: `Konsensus condong ${actionBias} (${rawConfidence}% keyakinan) berdasarkan rasio volume/likuiditas ${volLiq.toFixed(1)}x${isWhale ? ' serta dukungan sinyal whale' : ''}, dengan ukuran posisi dibatasi untuk mitigasi risiko.`,
+			? `Rejected by the liquidity risk VETO.`
+			: `Consensus leans ${actionBias} (${rawConfidence}% confidence) based on a volume/liquidity ratio of ${volLiq.toFixed(1)}x${isWhale ? ' and whale signal support' : ''}, with position size capped to mitigate risk.`,
 		riskVeto
 	};
 	let chairModelUsed = chairCfg.model;
@@ -612,36 +612,36 @@ export async function runDebateTradeTask(
 		summary: decision.reasoning,
 		keyPoints: [
 			`Confidence: ${decision.confidence}/100`,
-			`Alokasi: ${decision.allocationPct.toFixed(1)}% · SL -${decision.stopLossPct}% / TP +${decision.takeProfitPct}%`
+			`Allocation: ${decision.allocationPct.toFixed(1)}% · SL -${decision.stopLossPct}% / TP +${decision.takeProfitPct}%`
 		]
 	};
 
 	// Deterministic Hard Risk Guardrails
 	const checks: DebateRun['guardrails']['checks'] = [
 		{
-			label: 'Risk Veto Kontrak',
+			label: 'Contract Risk Veto',
 			ok: !decision.riskVeto,
-			detail: decision.riskVeto ? 'Likuiditas < $100K' : 'Lolos pemeriksaan risiko'
+			detail: decision.riskVeto ? 'Liquidity < $100K' : 'Passed risk check'
 		},
 		{
 			label: `Confidence >= ${g.minConfidence}`,
 			ok: decision.action === 'HOLD' || decision.confidence >= g.minConfidence,
-			detail: `Skor saat ini ${decision.confidence}/100`
+			detail: `Current score ${decision.confidence}/100`
 		},
 		{
-			label: `Alokasi <= ${g.maxPositionPct}%`,
+			label: `Allocation <= ${g.maxPositionPct}%`,
 			ok: decision.allocationPct <= g.maxPositionPct,
-			detail: `Usulan ${decision.allocationPct.toFixed(1)}%`
+			detail: `Proposed ${decision.allocationPct.toFixed(1)}%`
 		},
 		{
-			label: `Posisi Terbuka < ${g.maxConcurrentPositions}`,
+			label: `Open Positions < ${g.maxConcurrentPositions}`,
 			ok: decision.action !== 'BUY' || (body.openPositionsCount ?? 0) < g.maxConcurrentPositions,
-			detail: `Aktif ${body.openPositionsCount ?? 0}/${g.maxConcurrentPositions}`
+			detail: `Active ${body.openPositionsCount ?? 0}/${g.maxConcurrentPositions}`
 		},
 		{
 			label: `Slippage <= ${g.maxSlippagePct}%`,
 			ok: decision.slippagePct <= g.maxSlippagePct,
-			detail: `Usulan ${decision.slippagePct.toFixed(1)}%`
+			detail: `Proposed ${decision.slippagePct.toFixed(1)}%`
 		}
 	];
 
@@ -649,7 +649,7 @@ export async function runDebateTradeTask(
 		checks.push({
 			label: `Whale Anti-Chase <= ${g.whaleAntiChasePct}%`,
 			ok: chasePct <= g.whaleAntiChasePct,
-			detail: `Selisih ${chasePct >= 0 ? '+' : ''}${chasePct.toFixed(2)}% dari whale`
+			detail: `Distance ${chasePct >= 0 ? '+' : ''}${chasePct.toFixed(2)}% from the whale`
 		});
 	}
 
@@ -735,7 +735,7 @@ export async function runWeeklyReviewTask(
 		maxCostPerRunUsd: 0.15,
 		maxDailyCostUsd: 2
 	};
-	const cfg = body.moduleConfig ?? ROUTING_PRESETS.seimbang.weekly_retrospective;
+	const cfg = body.moduleConfig ?? ROUTING_PRESETS.balanced.weekly_retrospective;
 
 	const closedTrades = trades.filter((t) => typeof t.realizedPnl === 'number');
 	const wins = closedTrades.filter((t) => (t.realizedPnl ?? 0) > 0).length;
@@ -781,20 +781,20 @@ export async function runWeeklyReviewTask(
 			label: 'Min Confidence Trading Chair',
 			from: g.minConfidence,
 			to: Math.min(82, g.minConfidence + 4),
-			reason: `Win rate 7 hari (${winRatePct}%) di bawah 55%; naikkan selektivitas entry.`
+			reason: `The 7-day win rate (${winRatePct}%) is below 55%; raise entry selectivity.`
 		});
 	} else if (g.whaleAntiChasePct > 6) {
 		proposedParamChanges.push({
 			key: 'whaleAntiChasePct',
-			label: 'Batas Whale Anti-Chase (%)',
+			label: 'Whale Anti-Chase Limit (%)',
 			from: g.whaleAntiChasePct,
 			to: Math.max(5, g.whaleAntiChasePct - 2),
-			reason: 'Menjaga jarak entry lebih disiplin agar tidak terkena pullback pasca-akumulasi whale.'
+			reason: 'Keep the entry distance more disciplined to avoid a pullback after whale accumulation.'
 		});
 	}
 
-	const systemPrompt = `Anda adalah modul weekly_retrospective King Trade. Evaluasi 7 hari terakhir dan keluarkan JSON valid saja: {"agentCalibration":[{"module":"debate_bull|debate_bear|opportunity_scanner|trading_chair","label":"...","note":"..."}],"playbookUpdates":[{"targetModule":"opportunity_scanner|debate_bull|debate_bear|trading_chair","rule":"..."}]}. Bahasa Indonesia ringkas. Jangan sarankan melonggarkan hard risk guardrails.`;
-	const userPrompt = `Ringkasan 7 hari: ${JSON.stringify(summary)}, guardrails aktif: ${JSON.stringify(g)}`;
+	const systemPrompt = `You are King Trade's weekly_retrospective module. Evaluate the last 7 days and output valid JSON only: {"agentCalibration":[{"module":"debate_bull|debate_bear|opportunity_scanner|trading_chair","label":"...","note":"..."}],"playbookUpdates":[{"targetModule":"opportunity_scanner|debate_bull|debate_bear|trading_chair","rule":"..."}]}. Be concise and answer in English. Do not suggest loosening the hard risk guardrails.`;
+	const userPrompt = `7-day summary: ${JSON.stringify(summary)}, active guardrails: ${JSON.stringify(g)}`;
 
 	const llm = await callOpenRouterChat(fetchFn, cfg, systemPrompt, userPrompt);
 	const costUsd = llm.ok ? llm.estimatedCostUsd : 0;
@@ -806,8 +806,8 @@ export async function runWeeklyReviewTask(
 			}>(llm.content)
 		: null;
 
-	const fromDate = new Date(cutoff).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' });
-	const toDate = new Date().toLocaleDateString('id-ID', {
+	const fromDate = new Date(cutoff).toLocaleDateString('en-US', { day: '2-digit', month: 'short' });
+	const toDate = new Date().toLocaleDateString('en-US', {
 		day: '2-digit',
 		month: 'short',
 		year: 'numeric'
@@ -825,17 +825,17 @@ export async function runWeeklyReviewTask(
 						{
 							module: 'debate_bull',
 							label: 'Bull Advocate',
-							note: `Perlu memperketat syarat volume saat menaikkan argumen beli pada token kategori Meme.`
+							note: 'Volume conditions should be tightened when making the bullish case for Meme-category tokens.'
 						},
 						{
 							module: 'debate_bear',
 							label: 'Bear / Risk Officer',
-							note: `Konsisten menjaga disiplin stop-loss dan menyaring entry berisiko tinggi.`
+							note: 'Consistently maintains stop-loss discipline and filters out high-risk entries.'
 						},
 						{
 							module: 'opportunity_scanner',
 							label: 'Opportunity Scanner',
-							note: `Kandidat dengan rasio Vol/Likuiditas sehat memberi performa lebih stabil.`
+							note: 'Candidates with a healthy Vol/Liquidity ratio deliver more stable performance.'
 						}
 					],
 		proposedPlaybookVersion: currentVer + 1,
@@ -845,15 +845,15 @@ export async function runWeeklyReviewTask(
 				: [
 						{
 							targetModule: 'opportunity_scanner',
-							rule: 'Naikkan prioritas kandidat dengan likuiditas >= $500K dan tren volume stabil.'
+							rule: 'Raise the priority of candidates with liquidity >= $500K and a steady volume trend.'
 						},
 						{
 							targetModule: 'debate_bull',
-							rule: 'Kurangi skor optimisme jika token sudah naik >12% dalam 24 jam tanpa lonjakan volume baru.'
+							rule: 'Reduce the optimism score when a token has already risen >12% in 24 hours without a new volume spike.'
 						},
 						{
 							targetModule: 'trading_chair',
-							rule: 'Gunakan alokasi lebih kecil (maks. 4.5%) untuk sinyal kategori Meme dibanding L1/DeFi.'
+							rule: 'Use a smaller allocation (max 4.5%) for Meme-category signals than for L1/DeFi.'
 						}
 					],
 		proposedParameterChanges: proposedParamChanges,

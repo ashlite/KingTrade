@@ -20,9 +20,9 @@
 		{ key: '1m', label: '1m' },
 		{ key: '5m', label: '5m' },
 		{ key: '15m', label: '15m' },
-		{ key: '1h', label: '1J' },
-		{ key: '4h', label: '4J' },
-		{ key: '1d', label: '1H' }
+		{ key: '1h', label: '1H' },
+		{ key: '4h', label: '4H' },
+		{ key: '1d', label: '1D' }
 	];
 
 	let chartContainer: HTMLDivElement | undefined = $state();
@@ -360,7 +360,7 @@
 					? 'bg-emerald-500/10 text-emerald-400'
 					: 'bg-amber-500/10 text-amber-400'}"
 			>
-				{chartSource === 'live' ? 'Data Candlestick Live' : 'Candlestick Simulasi'}
+				{chartSource === 'live' ? 'Live Candlestick Data' : 'Simulated Candlesticks'}
 			</span>
 		</div>
 	</div>
@@ -401,7 +401,7 @@
 			<div class="absolute inset-0 z-20 flex items-center justify-center bg-[#070b11]/60 backdrop-blur-[1px]">
 				<div class="flex items-center gap-2 text-xs text-slate-400">
 					<span class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-purple-500 border-t-transparent"></span>
-					<span>Memuat grafik {store.selectedSymbol}...</span>
+					<span>Loading {store.selectedSymbol} chart...</span>
 				</div>
 			</div>
 		{/if}

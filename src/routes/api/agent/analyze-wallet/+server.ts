@@ -27,7 +27,7 @@ export const POST: RequestHandler = async ({ request, fetch, locals }) => {
 
 	if (!BASE58_RE.test(address)) {
 		return json(
-			{ error: 'Alamat Solana tidak valid. Gunakan format base58 (32–44 karakter).' },
+			{ error: 'Invalid Solana address. Use the base58 format (32–44 characters).' },
 			{ status: 400 }
 		);
 	}
@@ -38,7 +38,7 @@ export const POST: RequestHandler = async ({ request, fetch, locals }) => {
 		return json({ error: quota.error, code: quota.code }, { status: quota.status });
 	}
 
-	const cfg = body.moduleConfig ?? ROUTING_PRESETS.seimbang.wallet_profiler;
+	const cfg = body.moduleConfig ?? ROUTING_PRESETS.balanced.wallet_profiler;
 	const seed = hashSeed(address);
 	const rand = (offset: number) => ((Math.sin(seed + offset * 97.3) + 1) / 2);
 
@@ -83,11 +83,11 @@ export const POST: RequestHandler = async ({ request, fetch, locals }) => {
 		}
 	}
 
-	const styles = ['Swing Trader', 'DeFi Accumulator', 'Scalper Aktif', 'Holder Strategis', 'Smart Momentum'];
+	const styles = ['Swing Trader', 'DeFi Accumulator', 'Active Scalper', 'Strategic Holder', 'Smart Momentum'];
 	const classification = styles[seed % styles.length];
 	const riskScore = Math.round(20 + rand(1) * 58);
 	const riskLevel: WalletAnalysisReport['riskLevel'] =
-		riskScore < 30 ? 'Rendah' : riskScore < 50 ? 'Rendah-Sedang' : riskScore < 70 ? 'Sedang' : 'Tinggi';
+		riskScore < 30 ? 'Low' : riskScore < 50 ? 'Low-Medium' : riskScore < 70 ? 'Medium' : 'High';
 
 	const equityBase = liveSolBalance !== null ? Math.max(120, Math.round(liveSolBalance * 58 * 1.45)) : Math.round(4500 + rand(2) * 85000);
 	const winRatePct = Number((46 + rand(3) * 28).toFixed(1));
@@ -111,8 +111,8 @@ export const POST: RequestHandler = async ({ request, fetch, locals }) => {
 		topProtocols: ['Jupiter', 'Raydium', seed % 2 === 0 ? 'Jito' : 'Orca']
 	};
 
-	const systemPrompt = `Anda adalah modul wallet_profiler & pnl_auditor King Trade untuk Solana. Balas JSON valid saja tanpa markdown: {"summary":"...","warnings":["..."],"recommendations":["..."]}. Bahasa Indonesia ringkas dan berbasis data.`;
-	const userPrompt = `Analisa wallet ${address} (${liveSolBalance !== null ? `saldo SOL on-chain: ${liveSolBalance.toFixed(2)}` : 'data simulasi'}): ${JSON.stringify({ classification, riskScore, metrics: baseMetrics, holdings })}`;
+	const systemPrompt = `You are King Trade's wallet_profiler & pnl_auditor module for Solana. Reply with valid JSON only, without markdown: {"summary":"...","warnings":["..."],"recommendations":["..."]}. Answer in English, concisely and data-driven.`;
+	const userPrompt = `Analyze wallet ${address} (${liveSolBalance !== null ? `on-chain SOL balance: ${liveSolBalance.toFixed(2)}` : 'simulated data'}): ${JSON.stringify({ classification, riskScore, metrics: baseMetrics, holdings })}`;
 
 	const llm = await callOpenRouterChat(fetch, cfg, systemPrompt, userPrompt);
 	await recordAiUsage(auth.uid, llm.ok ? llm.estimatedCostUsd : 0);
@@ -127,7 +127,7 @@ export const POST: RequestHandler = async ({ request, fetch, locals }) => {
 		riskLevel,
 		summary:
 			parsed?.summary ||
-			`Wallet bertipe ${classification} dengan fokus dominan pada ${holdings[0].symbol} dan stablecoin. Win rate tercatat ${winRatePct}% dari ${txCount30d} transaksi 30 hari terakhir.`,
+			`A ${classification} wallet focused mainly on ${holdings[0].symbol} and stablecoins. A win rate of ${winRatePct}% was recorded across ${txCount30d} transactions in the last 30 days.`,
 		metrics: baseMetrics,
 		holdings,
 		warnings:
@@ -135,16 +135,16 @@ export const POST: RequestHandler = async ({ request, fetch, locals }) => {
 				? parsed.warnings
 				: riskScore >= 55
 					? [
-							'Frekuensi transaksi tinggi berisiko meningkatkan biaya slippage & fee.',
-							'Alokasi token volatil cukup signifikan; perhatikan likuiditas pool.'
+							'High transaction frequency can increase slippage and fee costs.',
+							'Volatile token allocation is significant; watch pool liquidity.'
 						]
-					: ['Belum ada anomali kritis; tetap pantau konsentrasi aset tunggal.'],
+					: ['No critical anomalies found; keep monitoring single-asset concentration.'],
 		recommendations:
 			parsed?.recommendations && parsed.recommendations.length > 0
 				? parsed.recommendations
 				: [
-						'Gunakan batas anti-chase jika ingin menjadikan wallet ini sumber sinyal Whale Scrapper.',
-						'Validasi risiko kontrak token sebelum mengikuti akumulasi wallet ini.'
+						'Apply an anti-chase limit if this wallet is used as a Whale Scrapper signal source.',
+						'Validate token contract risk before following this wallet’s accumulation.'
 					],
 		source: llm.ok || liveSolBalance !== null ? 'live' : 'simulated',
 		modelUsed: llm.ok ? llm.modelUsed : cfg.model,

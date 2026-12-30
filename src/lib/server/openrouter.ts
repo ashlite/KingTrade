@@ -17,7 +17,7 @@ let modelsCache: ModelCacheEntry | null = null;
 let inflight: Promise<OpenRouterModelsResult> | null = null;
 let lastFailureAt = 0;
 
-/** Cache katalog model dibersihkan berkala (30 menit) agar model terbaru OpenRouter ikut tampil. */
+/** The model catalog cache expires periodically (30 minutes) so new OpenRouter models appear. */
 const MODELS_TTL_MS = 30 * 60 * 1000;
 const MODELS_FAILURE_RETRY_MS = 60 * 1000;
 const MODELS_FETCH_TIMEOUT_MS = 8000;
@@ -98,7 +98,7 @@ async function fetchOpenRouterCatalog(
 	} catch {
 		lastFailureAt = Date.now();
 		if (modelsCache) {
-			// Tetap sajikan katalog live terakhir agar UI tidak jatuh ke daftar fallback ketinggalan.
+			// Keep serving the last live catalog so the UI does not fall back to an outdated list.
 			return { ...modelsCache, cached: true, stale: true };
 		}
 		return fallbackModelsResult(requestedAt);

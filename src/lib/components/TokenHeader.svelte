@@ -14,7 +14,7 @@
 		try {
 			await navigator.clipboard.writeText(token.mint);
 			copied = true;
-			store.addToast('info', 'Alamat mint disalin', shortenAddress(token.mint, 6, 6));
+			store.addToast('info', 'Mint address copied', shortenAddress(token.mint, 6, 6));
 			setTimeout(() => (copied = false), 1500);
 		} catch {
 			// Ignore clipboard permission errors
@@ -34,7 +34,7 @@
 					onclick={() => onOpenMarkets?.()}
 					class="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-xs font-extrabold text-[#06090e] shadow-md lg:pointer-events-none"
 					style="background: radial-gradient(circle at 30% 30%, {token.accent}, {token.accent}99)"
-					aria-label="Pilih pair Solana"
+					aria-label="Select a Solana pair"
 				>
 					{token.symbol.slice(0, 2)}
 				</button>
@@ -55,7 +55,7 @@
 						<button
 							type="button"
 							onclick={copyMint}
-							title="Salin alamat mint Solana"
+							title="Copy the Solana mint address"
 							class="flex cursor-pointer items-center gap-1 font-mono text-[10px] text-slate-500 transition hover:text-slate-200"
 						>
 							{shortenAddress(token.mint, 4, 4)}
@@ -71,7 +71,7 @@
 
 			<button
 				onclick={() => store.toggleFavorite(token.symbol)}
-				aria-label="Favoritkan {token.symbol}"
+				aria-label="Toggle {token.symbol} in the watchlist"
 				class="hidden cursor-pointer rounded-md p-1.5 transition hover:bg-slate-800 sm:flex {isFav
 					? 'text-amber-400'
 					: 'text-slate-600 hover:text-slate-300'}"
@@ -100,7 +100,7 @@
 						? 'text-emerald-400'
 						: 'text-rose-400'}"
 				>
-					{formatPercent(token.change24h)} (24j)
+					{formatPercent(token.change24h)} (24h)
 				</span>
 			</div>
 		</div>
@@ -109,31 +109,31 @@
 	<!-- Key Stats -->
 	<div class="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11px]">
 		<div>
-			<div class="text-[10px] text-slate-500">Tertinggi 24j</div>
+			<div class="text-[10px] text-slate-500">24h High</div>
 			<div class="font-mono font-semibold tabular-nums text-slate-200">
 				{formatPrice(token.high24h)}
 			</div>
 		</div>
 		<div>
-			<div class="text-[10px] text-slate-500">Terendah 24j</div>
+			<div class="text-[10px] text-slate-500">24h Low</div>
 			<div class="font-mono font-semibold tabular-nums text-slate-200">
 				{formatPrice(token.low24h)}
 			</div>
 		</div>
 		<div>
-			<div class="text-[10px] text-slate-500">Volume 24j</div>
+			<div class="text-[10px] text-slate-500">24h Volume</div>
 			<div class="font-mono font-semibold tabular-nums text-slate-200">
 				{formatCompact(token.volume24h)}
 			</div>
 		</div>
 		<div class="hidden sm:block">
-			<div class="text-[10px] text-slate-500">Likuiditas</div>
+			<div class="text-[10px] text-slate-500">Liquidity</div>
 			<div class="font-mono font-semibold tabular-nums text-slate-200">
 				{formatCompact(token.liquidity)}
 			</div>
 		</div>
 		<div class="hidden xl:block">
-			<div class="text-[10px] text-slate-500">Kap. Pasar</div>
+			<div class="text-[10px] text-slate-500">Market Cap</div>
 			<div class="font-mono font-semibold tabular-nums text-slate-200">
 				{formatCompact(token.marketCap)}
 			</div>

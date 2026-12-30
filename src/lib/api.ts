@@ -6,8 +6,8 @@ export interface ApiErrorBody {
 }
 
 /**
- * Mendapatkan header Authorization dari ID token Firebase pengguna yang sedang login.
- * Mengembalikan objek kosong bila belum login / Firebase belum dikonfigurasi.
+ * Gets the Authorization header from the signed-in user's Firebase ID token.
+ * Returns an empty object when signed out or when Firebase is not configured.
  */
 export async function getAuthHeader(): Promise<Record<string, string>> {
 	if (typeof window === 'undefined' || !isFirebaseClientConfigured()) return {};
@@ -23,8 +23,8 @@ export async function getAuthHeader(): Promise<Record<string, string>> {
 }
 
 /**
- * Wrapper `fetch` untuk endpoint `/api/*`: otomatis menyisipkan Bearer ID token,
- * serta memicu event global untuk menyegarkan status akun/penggunaan.
+ * `fetch` wrapper for `/api/*` endpoints: automatically adds the Bearer ID token
+ * and dispatches global events to refresh account status and usage.
  */
 export async function apiFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
 	const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -52,7 +52,7 @@ export async function apiFetch(input: RequestInfo | URL, init: RequestInit = {})
 	return response;
 }
 
-/** Membaca body error JSON dari respons API dengan fallback yang ramah pengguna. */
+/** Reads the JSON error body from an API response with a user-friendly fallback. */
 export async function readApiError(
 	response: Response,
 	fallback: string

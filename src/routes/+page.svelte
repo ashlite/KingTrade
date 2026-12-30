@@ -64,7 +64,7 @@
 		></div>
 		<div class="relative z-10 flex h-full w-80 max-w-[88vw] flex-col border-r border-slate-800 bg-[#0a0f16]">
 			<div class="flex items-center justify-between border-b border-slate-800 px-3 py-2.5">
-				<span class="text-xs font-bold text-white">Pilih Pair Solana</span>
+				<span class="text-xs font-bold text-white">Select a Solana Pair</span>
 				<button
 					onclick={() => (mobileMarketsOpen = false)}
 					class="cursor-pointer rounded p-1 text-slate-400 hover:text-white"

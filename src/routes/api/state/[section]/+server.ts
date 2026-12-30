@@ -10,7 +10,7 @@ function errorResponse(error: unknown): Response {
 	}
 	console.error('[state] unexpected error:', error);
 	return json(
-		{ error: 'Gagal mengakses penyimpanan state pengguna.', code: 'STATE_INTERNAL_ERROR' },
+		{ error: 'Failed to access the user state storage.', code: 'STATE_INTERNAL_ERROR' },
 		{ status: 500 }
 	);
 }
@@ -19,7 +19,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
 	const section = params.section ?? '';
 	if (!isStateSection(section)) {
 		return json(
-			{ error: 'Bagian state tidak dikenal.', code: 'INVALID_STATE_SECTION' },
+			{ error: 'Unknown state section.', code: 'INVALID_STATE_SECTION' },
 			{ status: 404 }
 		);
 	}
@@ -37,7 +37,7 @@ export const PUT: RequestHandler = async ({ params, locals, request }) => {
 	const section = params.section ?? '';
 	if (!isStateSection(section)) {
 		return json(
-			{ error: 'Bagian state tidak dikenal.', code: 'INVALID_STATE_SECTION' },
+			{ error: 'Unknown state section.', code: 'INVALID_STATE_SECTION' },
 			{ status: 404 }
 		);
 	}
@@ -46,11 +46,11 @@ export const PUT: RequestHandler = async ({ params, locals, request }) => {
 	try {
 		body = await request.json();
 	} catch {
-		return json({ error: 'Body JSON tidak valid.', code: 'INVALID_STATE' }, { status: 400 });
+		return json({ error: 'Invalid JSON body.', code: 'INVALID_STATE' }, { status: 400 });
 	}
 	const data = (body as { data?: unknown } | null)?.data;
 	if (!data || typeof data !== 'object' || Array.isArray(data)) {
-		return json({ error: 'Field "data" wajib berupa objek.', code: 'INVALID_STATE' }, { status: 400 });
+		return json({ error: 'The "data" field must be an object.', code: 'INVALID_STATE' }, { status: 400 });
 	}
 
 	try {

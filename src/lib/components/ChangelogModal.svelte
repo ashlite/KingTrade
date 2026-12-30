@@ -49,7 +49,7 @@
 					<div>
 						<div class="flex flex-wrap items-center gap-2">
 							<h2 id="changelog-title" class="text-sm font-extrabold tracking-tight text-white sm:text-base">
-								Versi &amp; Changelog
+								Version &amp; Changelog
 							</h2>
 							<span
 								class="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300"
@@ -58,14 +58,14 @@
 							</span>
 						</div>
 						<p class="mt-0.5 text-[11px] text-slate-400">
-							Riwayat rilis King Trade • {totalReleases} rilis • {totalChanges} perubahan tercatat
+							King Trade release history • {totalReleases} releases • {totalChanges} changes recorded
 						</p>
 					</div>
 				</div>
 				<button
 					type="button"
 					onclick={closeChangelog}
-					aria-label="Tutup modal versi dan changelog"
+					aria-label="Close the version and changelog modal"
 					class="cursor-pointer rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
 				>
 					<X class="h-4 w-4" />
@@ -86,7 +86,7 @@
 							</div>
 							<div>
 								<div class="text-[10px] font-semibold tracking-wider text-slate-500 uppercase">
-									Versi Aplikasi
+									App Version
 								</div>
 								<div class="font-mono text-sm font-extrabold text-white">v{APP_VERSION}</div>
 							</div>
@@ -94,7 +94,7 @@
 						<div class="text-left sm:text-right">
 							<div class="flex items-center gap-1.5 sm:justify-end">
 								<Sparkles class="h-3.5 w-3.5 text-emerald-400" />
-								<span class="text-[11px] font-semibold text-emerald-300">Rilis terbaru</span>
+								<span class="text-[11px] font-semibold text-emerald-300">Latest release</span>
 							</div>
 							<div class="mt-0.5 font-mono text-[10px] text-slate-400">
 								{formatReleaseDate(latestReleased.date)}
@@ -116,20 +116,20 @@
 						>
 							<div class="flex flex-wrap items-center gap-2">
 								<span class="font-mono text-sm font-extrabold text-white">
-									{isUnreleased ? 'Berikutnya' : `v${release.version}`}
+									{isUnreleased ? 'Next' : `v${release.version}`}
 								</span>
 								{#if isLatest}
 									<span
 										class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[9px] font-bold tracking-wider text-emerald-300 uppercase"
 									>
-										Terbaru
+										Latest
 									</span>
 								{/if}
 								{#if isUnreleased}
 									<span
 										class="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[9px] font-bold tracking-wider text-sky-300 uppercase"
 									>
-										Belum Dirilis
+										Unreleased
 									</span>
 								{/if}
 							</div>
@@ -176,14 +176,14 @@
 			>
 				<div class="flex items-center gap-2 text-[10px] text-slate-500">
 					<ShieldCheck class="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-					<span>Semantic Versioning • sumber data: src/lib/changelog.json</span>
+					<span>Semantic Versioning • data source: src/lib/changelog.json</span>
 				</div>
 				<button
 					type="button"
 					onclick={closeChangelog}
 					class="cursor-pointer rounded-lg border border-slate-700 bg-[#121924] px-3 py-1.5 text-[11px] font-bold text-slate-200 transition hover:border-slate-600 hover:bg-slate-800"
 				>
-					Tutup
+					Close
 				</button>
 			</div>
 		</div>

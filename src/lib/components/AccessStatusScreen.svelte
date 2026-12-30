@@ -53,16 +53,16 @@
 		</div>
 
 		<h1 class="mt-4 text-lg font-extrabold tracking-tight text-white sm:text-xl">
-			{isPending ? 'Menunggu Persetujuan Admin Master' : 'Akses Anda Ditangguhkan'}
+			{isPending ? 'Waiting for Master Admin Approval' : 'Your Access Is Suspended'}
 		</h1>
 		<p class="mx-auto mt-2 max-w-md text-xs leading-relaxed text-slate-400">
 			{#if isPending}
-				Akun Anda sudah terdaftar, tetapi aplikasi ini tertutup untuk umum. Admin Master perlu
-				menyetujui akses Anda sebelum terminal dan AI Trading Room dapat digunakan. Halaman ini akan
-				diperbarui otomatis setelah disetujui.
+				Your account is registered, but this app is closed to the public. The Master Admin needs to
+				approve your access before the terminal and the AI Trading Room can be used. This page
+				updates automatically once you are approved.
 			{:else}
-				Akses akun Anda ke King Trade sedang ditangguhkan oleh Admin Master. Hubungi Admin Master
-				untuk memulihkan akses. Anda dapat memeriksa ulang status kapan saja di halaman ini.
+				Your King Trade account access has been suspended by the Master Admin. Contact the Master
+				Admin to restore access. You can re-check your status on this page at any time.
 			{/if}
 		</p>
 
@@ -86,7 +86,7 @@
 							? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
 							: 'border-rose-500/30 bg-rose-500/10 text-rose-300'}"
 					>
-						{isPending ? 'Menunggu' : 'Ditangguhkan'}
+						{isPending ? 'Pending' : 'Suspended'}
 					</span>
 				</div>
 			</div>
@@ -110,10 +110,10 @@
 			>
 				{#if authStore.refreshing}
 					<LoaderCircle class="h-4 w-4 animate-spin" />
-					<span>Memeriksa status...</span>
+					<span>Checking status...</span>
 				{:else}
 					<RefreshCw class="h-3.5 w-3.5" strokeWidth={2.6} />
-					<span>Cek Status Sekarang</span>
+					<span>Check Status Now</span>
 				{/if}
 			</button>
 			<button
@@ -123,7 +123,7 @@
 				class="flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-[#121924] px-4 text-xs font-bold text-slate-300 transition hover:border-slate-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
 			>
 				<LogOut class="h-3.5 w-3.5" />
-				<span>Keluar</span>
+				<span>Sign out</span>
 			</button>
 		</div>
 
@@ -131,11 +131,11 @@
 			class="mt-4 flex items-center justify-center gap-1.5 text-[10px] text-slate-500"
 		>
 			<ShieldCheck class="h-3 w-3 text-emerald-400" />
-			<span>Status diperiksa otomatis setiap 20 detik</span>
+			<span>Status is checked automatically every 20 seconds</span>
 		</div>
 
 		<div class="mt-5 flex items-center justify-between border-t border-slate-800/80 pt-4">
-			<span class="text-[10px] text-slate-500">Butuh bantuan? Hubungi Admin Master.</span>
+			<span class="text-[10px] text-slate-500">Need help? Contact the Master Admin.</span>
 			<button
 				type="button"
 				onclick={openChangelog}

@@ -8,6 +8,7 @@ import type {
 	OpenRouterModelInfo,
 	PlaybookVersion,
 	RoutingPreset,
+	WalletRiskLevel,
 	WhaleScraperState,
 	WhaleWallet
 } from './types.ts';
@@ -17,61 +18,61 @@ export const AGENT_MODULES: AgentModuleMeta[] = [
 		id: 'opportunity_scanner',
 		label: 'Opportunity Scanner',
 		group: 'Discovery',
-		description: 'Memindai pasar harian & menyaring 3–5 kandidat terbaik.'
+		description: 'Scans the market daily and shortlists the 3–5 best candidates.'
 	},
 	{
 		id: 'smart_money',
 		label: 'Whale Scrapper',
 		group: 'Discovery',
-		description: 'Mencari & memperbarui posisi 100 wallet top tiap 3 hari, serta menganalisa sinyal trading dari webhook.'
+		description: 'Finds and refreshes the positions of the top 100 wallets every 3 days, and analyzes trading signals from the webhook.'
 	},
 	{
 		id: 'wallet_profiler',
 		label: 'Wallet Profiler',
-		group: 'Analis',
-		description: 'Menganalisa komposisi aset, usia, dan gaya trading wallet.'
+		group: 'Analysis',
+		description: 'Analyzes a wallet’s asset composition, age and trading style.'
 	},
 	{
 		id: 'pnl_auditor',
 		label: 'PnL Auditor',
-		group: 'Analis',
-		description: 'Mengaudit win rate, drawdown, dan pola overtrading.'
+		group: 'Analysis',
+		description: 'Audits win rate, drawdown and overtrading patterns.'
 	},
 	{
 		id: 'token_risk',
 		label: 'Token Risk Scanner',
-		group: 'Analis',
-		description: 'Mengecek authority, likuiditas, dan hak VETO anti rug-pull.'
+		group: 'Analysis',
+		description: 'Checks authorities, liquidity and anti rug-pull veto rights.'
 	},
 	{
 		id: 'technical_analyst',
 		label: 'Technical Analyst',
-		group: 'Analis',
-		description: 'Menganalisa MA(7/25), momentum, volume, dan spread.'
+		group: 'Analysis',
+		description: 'Analyzes MA(7/25), momentum, volume and spread.'
 	},
 	{
 		id: 'debate_bull',
 		label: 'Bull Advocate',
-		group: 'Debat & Keputusan',
-		description: 'Menyusun tesis terbaik untuk peluang masuk/tahan posisi.'
+		group: 'Debate & Decisions',
+		description: 'Builds the strongest case for entering or holding a position.'
 	},
 	{
 		id: 'debate_bear',
 		label: 'Bear / Risk Officer',
-		group: 'Debat & Keputusan',
-		description: 'Membantah tesis Bull dan menyoroti risiko ekstrem.'
+		group: 'Debate & Decisions',
+		description: 'Challenges the Bull case and highlights extreme risks.'
 	},
 	{
 		id: 'trading_chair',
 		label: 'Trading Chair',
-		group: 'Debat & Keputusan',
-		description: 'Menyintesis debat menjadi keputusan BUY/SELL/HOLD.'
+		group: 'Debate & Decisions',
+		description: 'Synthesizes the debate into a BUY/SELL/HOLD decision.'
 	},
 	{
 		id: 'weekly_retrospective',
 		label: 'Weekly Retrospective',
-		group: 'Evaluasi',
-		description: 'Introspeksi 7 hari & menyusun revisi Playbook berversi.'
+		group: 'Evaluation',
+		description: 'Runs a 7-day introspection and drafts a versioned Playbook revision.'
 	}
 ];
 
@@ -141,17 +142,17 @@ export const FALLBACK_OPENROUTER_MODELS: OpenRouterModelInfo[] = [
 	}
 ];
 
-type PresetTier = Exclude<RoutingPreset, 'kustom'>;
+type PresetTier = Exclude<RoutingPreset, 'custom'>;
 
-/** Model yang dipreferensikan tiap preset; model lain dipilih otomatis dari katalog jika ada yang tidak tersedia. */
+/** Models preferred by each preset; other models are picked automatically from the catalog when one is unavailable. */
 const PRESET_MODEL_POOLS: Record<PresetTier, string[]> = {
-	hemat: [
+	economy: [
 		'deepseek/deepseek-v4.1-flash-1214',
 		'mistralai/mistral-5-flash',
 		'qwen/qwen4-35b-a3b',
 		'mistralai/mistral-5-nano'
 	],
-	seimbang: [
+	balanced: [
 		'google/gemini-helium',
 		'anthropic/claude-sonnet-5.6',
 		'deepseek/deepseek-v4.1-flash-1214',
@@ -170,7 +171,7 @@ const STRONG_MODULES: AgentModuleId[] = ['token_risk', 'trading_chair', 'weekly_
 type ModuleTuning = Pick<ModuleModelConfig, 'temperature' | 'maxTokens'>;
 
 const PRESET_TUNING: Record<PresetTier, Record<AgentModuleId, ModuleTuning>> = {
-	hemat: {
+	economy: {
 		opportunity_scanner: { temperature: 0.25, maxTokens: 900 },
 		smart_money: { temperature: 0.2, maxTokens: 800 },
 		wallet_profiler: { temperature: 0.2, maxTokens: 800 },
@@ -182,7 +183,7 @@ const PRESET_TUNING: Record<PresetTier, Record<AgentModuleId, ModuleTuning>> = {
 		trading_chair: { temperature: 0.15, maxTokens: 1200 },
 		weekly_retrospective: { temperature: 0.15, maxTokens: 1800 }
 	},
-	seimbang: {
+	balanced: {
 		opportunity_scanner: { temperature: 0.25, maxTokens: 1100 },
 		smart_money: { temperature: 0.25, maxTokens: 900 },
 		wallet_profiler: { temperature: 0.2, maxTokens: 900 },
@@ -230,10 +231,10 @@ function rankHeuristicModels(preset: PresetTier, models: OpenRouterModelInfo[]):
 		(b.created ?? 0) - (a.created ?? 0);
 	const ranked = [...candidates];
 
-	if (preset === 'hemat') {
+	if (preset === 'economy') {
 		return ranked.sort((a, b) => blendedCostPerM(a) - blendedCostPerM(b) || byNewest(a, b));
 	}
-	if (preset === 'seimbang') {
+	if (preset === 'balanced') {
 		return ranked.sort(
 			(a, b) =>
 				Math.abs(blendedCostPerM(a) - 3) - Math.abs(blendedCostPerM(b) - 3) || byNewest(a, b)
@@ -266,9 +267,9 @@ function resolvePresetPool(preset: PresetTier, models: OpenRouterModelInfo[]): O
 }
 
 /**
- * Menyusun routing preset dari katalog model yang tersedia (live OpenRouter atau fallback).
- * Model preferensi dipakai lebih dulu; jika tidak tersedia, dipilih pengganti dari katalog
- * berdasarkan harga (hemat/seimbang) atau kebaruan (pro).
+ * Builds a preset routing config from the available model catalog (live OpenRouter or fallback).
+ * Preferred models are used first; when one is unavailable, a replacement is selected from the
+ * catalog by price (economy/balanced) or recency (pro).
  */
 export function buildRoutingPreset(
 	preset: PresetTier,
@@ -283,10 +284,10 @@ export function buildRoutingPreset(
 		const strong = STRONG_MODULES.includes(mod.id);
 		let primaryIdx: number;
 		let fallbackIdx: number;
-		if (preset === 'hemat') {
+		if (preset === 'economy') {
 			primaryIdx = 0;
 			fallbackIdx = 1;
-		} else if (preset === 'seimbang') {
+		} else if (preset === 'balanced') {
 			primaryIdx = strong ? 1 : 0;
 			fallbackIdx = strong ? 0 : 2;
 		} else {
@@ -307,8 +308,8 @@ export function buildRoutingPreset(
 }
 
 export const ROUTING_PRESETS: Record<PresetTier, Record<AgentModuleId, ModuleModelConfig>> = {
-	hemat: buildRoutingPreset('hemat'),
-	seimbang: buildRoutingPreset('seimbang'),
+	economy: buildRoutingPreset('economy'),
+	balanced: buildRoutingPreset('balanced'),
 	pro: buildRoutingPreset('pro')
 };
 
@@ -327,13 +328,13 @@ export const DISCOVERY_INTENSITY_OPTIONS: Array<{
 	label: string;
 	shortLabel: string;
 }> = [
-	{ value: 'low', label: 'Rendah — tiap 4 jam', shortLabel: 'Rendah (4 jam)' },
-	{ value: 'medium', label: 'Sedang — tiap 1 jam', shortLabel: 'Sedang (1 jam)' },
-	{ value: 'high', label: 'Tinggi — tiap 15 menit', shortLabel: 'Tinggi (15 menit)' },
-	{ value: 'custom', label: 'Kustom — atur interval manual', shortLabel: 'Kustom' }
+	{ value: 'low', label: 'Low — every 4 hours', shortLabel: 'Low (4 hours)' },
+	{ value: 'medium', label: 'Medium — every 1 hour', shortLabel: 'Medium (1 hour)' },
+	{ value: 'high', label: 'High — every 15 minutes', shortLabel: 'High (15 minutes)' },
+	{ value: 'custom', label: 'Custom — set the interval manually', shortLabel: 'Custom' }
 ];
 
-/** Menghitung interval discovery efektif (menit) berdasarkan intensitas yang dipilih. */
+/** Computes the effective discovery interval (minutes) from the selected intensity. */
 export function resolveDiscoveryIntervalMinutes(
 	automation: Pick<AutomationConfig, 'discoveryIntensity' | 'scanIntervalMinutes'>
 ): number {
@@ -346,7 +347,7 @@ export function resolveDiscoveryIntervalMinutes(
 
 export function discoveryIntensityLabel(automation: Pick<AutomationConfig, 'discoveryIntensity'>): string {
 	const found = DISCOVERY_INTENSITY_OPTIONS.find((opt) => opt.value === automation.discoveryIntensity);
-	return found ? found.shortLabel : 'Sedang (1 jam)';
+	return found ? found.shortLabel : 'Medium (1 hour)';
 }
 
 export const DEFAULT_AUTOMATION: AutomationConfig = {
@@ -360,7 +361,7 @@ export const DEFAULT_AUTOMATION: AutomationConfig = {
 	executionMode: 'semi-auto',
 	whaleScraperEnabled: true,
 	weeklyReviewEnabled: true,
-	weeklyReviewDay: 'Minggu',
+	weeklyReviewDay: 'Sunday',
 	weeklyReviewHourWib: 21,
 	weeklyApplyMode: 'review-and-approve'
 };
@@ -424,23 +425,23 @@ export const DEFAULT_WHALES: WhaleWallet[] = [
 export const INITIAL_PLAYBOOK: PlaybookVersion = {
 	version: 1,
 	createdAt: Date.now() - 86_400_000 * 7,
-	note: 'Playbook dasar v1 — disiplin risiko & seleksi likuiditas Solana.',
+	note: 'Base playbook v1 — risk discipline and Solana liquidity selection.',
 	rules: [
 		{
 			targetModule: 'opportunity_scanner',
-			rule: 'Prioritaskan token dengan likuiditas sehat (>= $250K) dan rasio volume 24j terhadap likuiditas wajar.'
+			rule: 'Prioritize tokens with healthy liquidity (>= $250K) and a sensible 24h volume-to-liquidity ratio.'
 		},
 		{
 			targetModule: 'token_risk',
-			rule: 'Veto langsung token dengan risiko likuiditas tipis atau anomali mint/freeze authority.'
+			rule: 'Immediately veto tokens with thin-liquidity risk or mint/freeze authority anomalies.'
 		},
 		{
 			targetModule: 'debate_bull',
-			rule: 'Gunakan argumen berbasis data volume dan struktur harga, hindari FOMO sesaat.'
+			rule: 'Use arguments based on volume data and price structure; avoid short-term FOMO.'
 		},
 		{
 			targetModule: 'trading_chair',
-			rule: 'Tetapkan HOLD jika sinyal teknikal dan sinyal whale saling bertentangan kuat.'
+			rule: 'Set HOLD when technical and whale signals strongly contradict each other.'
 		}
 	]
 };
@@ -450,3 +451,75 @@ export const SAMPLE_WALLETS = [
 	{ label: 'Jupiter Treasury Ref', address: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN' },
 	{ label: 'Whale SOL Accumulator', address: '9mQv3bT7kL2wP5xR8nC1jF4hD6sA9eG3uY2vK7pM' }
 ];
+
+/**
+ * Normalizes a routing preset from stored or remote state.
+ * Accepts the current English identifiers and the legacy persisted values
+ * `hemat`, `seimbang` and `kustom`.
+ */
+export function normalizeRoutingPreset(value: unknown): RoutingPreset | null {
+	if (typeof value !== 'string') return null;
+	const key = value.trim().toLowerCase();
+	switch (key) {
+		case 'economy':
+		case 'hemat':
+			return 'economy';
+		case 'balanced':
+		case 'seimbang':
+			return 'balanced';
+		case 'pro':
+			return 'pro';
+		case 'custom':
+		case 'kustom':
+			return 'custom';
+		default:
+			return null;
+	}
+}
+
+const WEEKDAY_ALIASES: Record<string, string> = {
+	minggu: 'Sunday',
+	sunday: 'Sunday',
+	senin: 'Monday',
+	monday: 'Monday',
+	selasa: 'Tuesday',
+	tuesday: 'Tuesday',
+	rabu: 'Wednesday',
+	wednesday: 'Wednesday',
+	kamis: 'Thursday',
+	thursday: 'Thursday',
+	jumat: 'Friday',
+	friday: 'Friday',
+	sabtu: 'Saturday',
+	saturday: 'Saturday'
+};
+
+/** Normalizes a weekly review day name, accepting both English and legacy Indonesian day names. */
+export function normalizeReviewDay(value: unknown): string | null {
+	if (typeof value !== 'string') return null;
+	const trimmed = value.trim();
+	if (!trimmed) return null;
+	return WEEKDAY_ALIASES[trimmed.toLowerCase()] ?? trimmed;
+}
+
+/** Normalizes a wallet risk level, accepting both English and legacy Indonesian labels. */
+export function normalizeWalletRiskLevel(value: unknown): WalletRiskLevel | null {
+	if (typeof value !== 'string') return null;
+	const key = value.trim().toLowerCase();
+	switch (key) {
+		case 'low':
+		case 'rendah':
+			return 'Low';
+		case 'low-medium':
+		case 'rendah-sedang':
+			return 'Low-Medium';
+		case 'medium':
+		case 'sedang':
+			return 'Medium';
+		case 'high':
+		case 'tinggi':
+			return 'High';
+		default:
+			return null;
+	}
+}

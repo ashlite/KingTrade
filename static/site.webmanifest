@@ -1,7 +1,8 @@
 {
-	"name": "King Trade — Terminal Trading Solana",
+	"name": "King Trade - Solana Trading Terminal",
 	"short_name": "King Trade",
-	"description": "Terminal trading Solana Mode Paper Trading dengan AI Trading Room multi-agen.",
+	"description": "Solana paper-trading terminal with a multi-agent AI Trading Room.",
+	"lang": "en",
 	"start_url": "/",
 	"display": "standalone",
 	"background_color": "#06090e",

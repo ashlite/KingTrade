@@ -1,169 +1,180 @@
 # Changelog
 
-Semua perubahan penting pada **King Trade** didokumentasikan di file ini.
+All notable changes to **King Trade** are documented in this file.
 
-Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan penomoran versi mengikuti [Semantic Versioning](https://semver.org/lang/id/). File ini dibuat otomatis dari `src/lib/changelog.json` (sumber data yang juga tampil di modal **Versi & Changelog** aplikasi) melalui `bun run release <patch|minor|major>` — jangan diedit manual.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/). This file is generated automatically from `src/lib/changelog.json` (the same data shown in the in-app **Version & Changelog** modal) by `bun run release <patch|minor|major>` — do not edit it by hand.
 
 ## [Unreleased]
 
+### Added
+
+- Documentation for the overhaul: an English README, the product requirements in docs/PRD.md, the six-agent AI Trading Team design in docs/AI_TEAM.md and the phased development plan in docs/DEVELOPMENT_PLAN.md.
+
+### Changed
+
+- Every screen, toast, formatter, server error message and log line is now in English, with the document language set to English and an English web manifest.
+- Persisted enum values now use English identifiers: token category Other, routing presets economy/balanced/custom, English review day names and English wallet risk levels. Existing state with the old Indonesian values is migrated on read on both the client and the server.
+- AI agent prompts now instruct the model to answer in English.
+- Changelog entries and release tooling are in English: CHANGELOG.md uses English section headings, the in-app modal uses English labels and month names, and release commits are named chore(release): release vX.Y.Z.
+
 ## [1.6.0] - 2026-12-23
 
-Otomasi dipindahkan ke server: scheduler internal + cron job berjalan tanpa browser.
+Automation moved to the server: internal scheduler and cron job run without a browser.
 
-### Ditambahkan
+### Added
 
-- Engine otomasi server (src/lib/server/automation.ts) menjalankan seluruh operasi otomatis untuk pengguna approved langsung dari state Firestore: auto-discovery & auto-debate/auto-paper, Whale Scrapper tiap 3 hari, pemrosesan inbox webhook whale (analisa smart_money + opsional debat/auto-trade), eksekusi order limit paper, dan introspeksi mingguan terjadwal beserta auto-apply aman.
-- Scheduler internal ala cron dinyalakan dari hook init SvelteKit (tick default 60 detik, dapat diatur lewat AUTOMATION_TICK_SECONDS / dimatikan lewat AUTOMATION_SCHEDULER_ENABLED=false) serta endpoint publik terproteksi GET/POST /api/cron/automation dengan secret CRON_SECRET untuk cron eksternal (crontab/Coolify Scheduled Task). Tersedia juga perintah CLI bun run automation:tick untuk crontab host.
-- UI AI Trading Room kini menampilkan status aksi terakhir server, jadwal berikutnya, serta kontrol toggle Introspeksi Mingguan Otomatis beserta pilihan hari dan jam WIB; state jadwal (nextDiscoveryAt, discoveryPausedUntil, nextWeeklyReviewAt, serverAutomation) disinkronkan ke Firestore.
+- Server automation engine (src/lib/server/automation.ts) runs every automatic operation for approved users directly from Firestore state: auto-discovery and auto-debate/auto-paper trading, the Whale Scrapper every 3 days, whale webhook inbox processing (smart_money analysis plus optional debate/auto-trade), paper limit-order execution, and the scheduled weekly retrospective with safe auto-apply.
+- A cron-like internal scheduler starts from the SvelteKit init hook (default tick 60 seconds, configurable via AUTOMATION_TICK_SECONDS / disabled via AUTOMATION_SCHEDULER_ENABLED=false), alongside a protected public GET/POST /api/cron/automation endpoint with the CRON_SECRET for external cron jobs (crontab/Coolify Scheduled Task). The CLI command bun run automation:tick is also available for host crontabs.
+- The AI Trading Room UI now shows the last server action, the next schedules, and a toggle for Automatic Weekly Introspection with day and WIB hour selectors; the schedule state (nextDiscoveryAt, discoveryPausedUntil, nextWeeklyReviewAt, serverAutomation) is synced to Firestore.
 
-### Diubah
+### Changed
 
-- AgentStore di browser tidak lagi menjalankan timer otomasi (auto-discovery, Whale Scrapper, polling webhook whale). Klien hanya memperbarui jam hitung mundur, menarik state hasil otomasi server lewat CloudStateSync, dan tetap menyediakan aksi manual (Scan Sekarang, Scrape Sekarang, debat, review, simulasi sinyal).
-- Logika tugas AI (scan-opportunities, whale-analyze, debate-trade, weekly-review) diekstrak ke src/lib/server/agentTasks.ts sehingga endpoint /api/agent/* dan scheduler server memakai implementasi, kuota, serta pencatatan biaya yang sama.
+- The browser AgentStore no longer runs automation timers (auto-discovery, Whale Scrapper, whale webhook polling). The client only updates the countdown clocks, pulls server automation state through CloudStateSync, and keeps manual actions available (Scan now, Scrape now, debate, review, signal simulation).
+- AI task logic (scan-opportunities, whale-analyze, debate-trade, weekly-review) was extracted into src/lib/server/agentTasks.ts so the /api/agent/* endpoints and the server scheduler share the same implementation, quota and cost recording.
 
-### Keamanan
+### Security
 
-- Endpoint /api/cron/automation mewajibkan CRON_SECRET (header Authorization: Bearer, x-cron-secret, atau query secret) dan menolak permintaan tanpa secret yang valid; /api/cron/* dikecualikan dari gerbang Firebase hanya karena verifikasi secret dilakukan di route. Variabel CRON_SECRET ditambahkan ke .env.example dan docker-compose.yml.
+- The /api/cron/automation endpoint requires CRON_SECRET (Authorization: Bearer header, x-cron-secret, or the secret query parameter) and rejects requests without a valid secret; /api/cron/* is exempt from the Firebase gate only because the route verifies the secret itself. The CRON_SECRET variable was added to .env.example and docker-compose.yml.
 
 ## [1.5.1] - 2026-12-23
 
-Rilis v1.5.1: input guardrail Max Posisi Terbuka (maxConcurrentPositions).
+Release v1.5.1: Max Open Positions guardrail input (maxConcurrentPositions).
 
-### Diperbaiki
+### Fixed
 
-- Tambahkan input guardrail Max Posisi Terbuka (jumlah / maxConcurrentPositions, 1–50) di tab Model & Guardrails agar batas posisi terbuka simultan dapat diatur langsung dari UI.
+- Added the Max Open Positions guardrail input (amount / maxConcurrentPositions, 1–50) in the Model & Guardrails tab so the simultaneous open-position limit can be set directly from the UI.
 
 ## [1.5.0] - 2026-12-23
 
-Rilis v1.5.0: discovery otomatis berkala, Whale Scrapper 100 wallet + webhook trading, dan penataan ulang tab AI Agent.
+Release v1.5.0: periodic automatic discovery, 100-wallet Whale Scrapper and trading webhook, and a reorganized AI Agent tab layout.
 
-### Ditambahkan
+### Added
 
-- Auto-Trader kini menjalankan Discovery otomatis berkala selama posisi terbuka masih di bawah maxConcurrentPositions: menyalakan Auto-Trader langsung memulai siklus pertama, panel status menampilkan slot posisi, intensitas, hitung mundur scan berikutnya, ringkasan scan terakhir, serta alasan jeda (slot penuh/kuota/budget). Intensitas pencarian dapat diatur di Agent Settings (Rendah 4 jam, Sedang 1 jam, Tinggi 15 menit, Kustom 5–1440 menit).
-- Whale Tracker diganti menjadi Whale Scrapper (modul smart_money): mencari dan memperbarui posisi 100 wallet top setiap 3 hari secara otomatis/manual, lengkap dengan peringkat, win rate, dan posisi tiap wallet yang disinkronkan ke cloud. Section Whale & Smart Money Tracker dipindahkan ke subhalaman Analisa Wallet agar menjadi satu kesatuan.
-- Integrasi webhook trading wallet Helius: endpoint publik /api/webhooks/whale (verifikasi WHALE_WEBHOOK_SECRET), pendaftaran/pembaruan webhook otomatis saat scrape bila HELIUS_API_KEY + PUBLIC_APP_URL HTTPS tersedia, inbox sinyal Firestore, polling di klien, serta analisa otomatis tiap sinyal lewat modul smart_money (/api/agent/whale-analyze) sebelum opsi auto-debate/auto-trade.
+- Auto-Trader now runs periodic automatic discovery while open positions remain below maxConcurrentPositions: turning on Auto-Trader immediately starts the first cycle, and the status panel shows position slots, intensity, the next scan countdown, the last scan summary, and the reason for any pause (slots full/quota/budget). Search intensity is configurable in Agent Settings (Low 4 hours, Medium 1 hour, High 15 minutes, Custom 5–1440 minutes).
+- Whale Tracker became the Whale Scrapper (smart_money module): it finds and refreshes the positions of the top 100 wallets every 3 days automatically or manually, complete with rank, win rate and each wallet's positions synced to the cloud. The Whale & Smart Money Tracker section moved into the Wallet Analysis subpage so everything lives in one place.
+- Helius wallet trading webhook integration: public /api/webhooks/whale endpoint (WHALE_WEBHOOK_SECRET verification), automatic webhook registration/update during a scrape when HELIUS_API_KEY and an HTTPS PUBLIC_APP_URL are available, a Firestore signal inbox, client polling, and automatic analysis of every signal through the smart_money module (/api/agent/whale-analyze) before the optional auto-debate/auto-trade step.
 
-### Diubah
+### Changed
 
-- TradingStore & AgentStore diinisialisasi dari root layout sehingga Auto-Trader, discovery berkala, Whale Scrapper, dan polling webhook tetap berjalan saat berpindah halaman; tab Peluang kini fokus ke scanner + status discovery, sedangkan Analisa Wallet memuat wallet analyzer dan Whale Scrapper dalam satu halaman.
+- TradingStore and AgentStore are initialized from the root layout so Auto-Trader, periodic discovery, the Whale Scrapper and webhook polling keep running while switching pages; the Opportunities tab now focuses on the scanner and discovery status, while Wallet Analysis contains the wallet analyzer and Whale Scrapper on one page.
 
 ## [1.4.0] - 2026-12-23
 
-Rilis v1.4.0: sinkronisasi state trading & AI agent ke Cloud Firestore per pengguna.
+Release v1.4.0: per-user cloud synchronization of trading and AI agent state to Cloud Firestore.
 
-### Ditambahkan
+### Added
 
-- Sinkronisasi cloud per pengguna: favorit, pair aktif, timeframe, portofolio paper, order & riwayat trading, routing model/preset/kustom, guardrails, otomasi, whale watchlist, playbook, debate, dan review mingguan disimpan di Cloud Firestore users/{uid}/appState/{trading|agent} melalui endpoint /api/state/[section], sehingga pengaturan tetap sama saat berpindah perangkat.
-- Indikator status sinkron cloud dan tombol sinkron manual di menu akun TopNav (Menyimpan ke cloud / Tersinkron ke cloud / gagal sinkron dengan data tetap aman di lokal).
+- Per-user cloud sync: favorites, active pair, timeframe, paper portfolio, orders and trade history, model routing/presets/custom configs, guardrails, automation, whale watchlist, playbook, debates and weekly reviews are stored in Cloud Firestore users/{uid}/appState/{trading|agent} through the /api/state/[section] endpoint, so settings stay the same across devices.
+- Cloud sync status indicator and manual sync button in the TopNav account menu (Saving to cloud / Synced to cloud / sync failed with data still safe locally).
 
-### Diubah
+### Changed
 
-- localStorage kini menjadi cache offline per-uid (king-trade-solana-v1:{uid}, king-trade-agent-v1:{uid}, king-trade-sync-meta-v1:{uid}); data lama dimigrasikan sekali ke akun yang login dan di-seed ke cloud. Perubahan lokal di-push otomatis (debounce 600 ms) dan state cloud ditarik saat fokus, online, atau polling 60 detik.
+- localStorage is now a per-UID offline cache (king-trade-solana-v1:{uid}, king-trade-agent-v1:{uid}, king-trade-sync-meta-v1:{uid}); existing data is migrated once to the signed-in account and seeded to the cloud. Local changes are pushed automatically (600 ms debounce) and cloud state is pulled on focus, online, or a 60-second poll.
 
-### Keamanan
+### Security
 
-- Endpoint /api/state/[section] memakai UID dari ID token Firebase sehingga pengguna hanya dapat membaca/menulis state miliknya; penyimpanan hanya lewat server (service account) dengan validasi section dan batas ukuran 800 KB, sementara firestore.rules tetap menolak seluruh akses klien.
+- The /api/state/[section] endpoint uses the UID from the Firebase ID token so users can only read and write their own state; storage goes through the server only (service account) with section validation and an 800 KB size limit, while firestore.rules keeps denying all client access.
 
 ## [1.3.0] - 2026-12-23
 
-Rilis v1.3.0: daftar lengkap koin Solana dari Jupiter API, urut market cap, dan penghapusan mini sparkline.
+Release v1.3.0: full Solana coin list from the Jupiter API, market-cap ordering, and removal of the mini sparkline.
 
-### Ditambahkan
+### Added
 
-- Pasar Solana di terminal kini memuat ±1.500+ koin verified dari Jupiter Token API v2 melalui endpoint /api/markets (cache server 60 detik, bisa dipaksa segar lewat tombol refresh): harga, perubahan 24 jam, volume, likuiditas, market cap, kategori, dan pencarian simbol/nama/mint.
+- The Solana market in the terminal now loads ±1,500+ verified coins from the Jupiter Token API v2 through the /api/markets endpoint (60-second server cache, force refresh available): price, 24-hour change, volume, liquidity, market cap, category, and symbol/name/mint search.
 
-### Diubah
+### Changed
 
-- Daftar pasar selalu diurutkan berdasarkan market cap terbesar — termasuk saat memilih kategori (Semua, Favorit, L1, DeFi, Meme, Oracle, Stable, Lainnya). Baris menampilkan kapitalisasi pasar di bawah simbol dan dirender bertahap 100 baris dengan tombol Tampilkan lebih banyak.
+- The market list is always sorted by largest market cap — including when a category is selected (All, Watchlist, L1, DeFi, Meme, Oracle, Stable, Other). Rows show market cap under the symbol and render in batches of 100 with a Show more button.
 
-### Dihapus
+### Removed
 
-- Mini sparkline di sebelah harga dihapus dari TokenList beserta data sparkline di tipe dan store, sehingga nama/simbol token tidak lagi terpotong.
+- The mini sparkline next to the price was removed from TokenList along with the sparkline data in types and the store, so token names and symbols are no longer truncated.
 
-### Diperbaiki
+### Fixed
 
-- Grafik token baru memakai candle simulasi yang di-anchor ke harga live token masing-masing (tidak lagi meminjam candle SOL), format harga mikro menampilkan hingga 14 desimal, dan scanner AI hanya mengirim 250 koin bermarket cap terbesar agar prompt tetap ringkas.
+- Charts for new tokens use simulated candles anchored to each token's live price (no longer borrowing SOL candles), micro-price formatting shows up to 14 decimals, and the AI scanner only sends the 250 largest coins by market cap to keep prompts compact.
 
 ## [1.2.0] - 2026-12-23
 
-Rilis v1.2.0: katalog model OpenRouter terbaru dengan cache berkala, dropdown model yang bisa dicari, dan preset dinamis.
+Release v1.2.0: latest OpenRouter model catalog with periodic caching, a searchable model dropdown, and dynamic presets.
 
-### Ditambahkan
+### Added
 
-- Dropdown Model Utama & Fallback di halaman AI Agent kini mendukung pencarian (nama, provider, ID model), menampilkan harga prompt/completion per 1M token dan panjang konteks, navigasi keyboard, serta penanda bila model tidak ada lagi di katalog.
+- The Primary & Fallback Model dropdowns on the AI Agent page now support search (name, provider, model ID), show prompt/completion prices per 1M tokens and context length, keyboard navigation, and a marker when a model is no longer in the catalog.
 
-### Diubah
+### Changed
 
-- Katalog model OpenRouter kini diambil penuh dari GET https://openrouter.ai/api/v1/models (tidak lagi dipotong 80 model), diurutkan dari model terbaru, dengan cache 30 menit, tombol Refresh katalog (?refresh=1), penyajian cache live terakhir saat refresh gagal, dan daftar fallback yang diperbarui ke model terkini.
-- Preset model hemat/seimbang/pro kini dibangun dinamis dari katalog yang tersedia; ID model lama yang sudah tidak ada di OpenRouter (gemini-2.5, gpt-4o, o3-mini, claude-3.x, deepseek-r1) diganti otomatis dengan model terkini yang valid saat preset/katalog dimuat.
+- The OpenRouter model catalog is now fetched in full from GET https://openrouter.ai/api/v1/models (no longer truncated to 80 models), sorted newest first, cached for 30 minutes, with a Refresh catalog button (?refresh=1), the last live cache served when a refresh fails, and an updated fallback list of current models.
+- The economy/balanced/pro model presets are now built dynamically from the available catalog; old model IDs that no longer exist on OpenRouter (gemini-2.5, gpt-4o, o3-mini, claude-3.x, deepseek-r1) are replaced automatically with valid current models when presets or the catalog load.
 
-### Diperbaiki
+### Fixed
 
-- Harga model variabel/negatif dari OpenRouter (mis. router otomatis) ditandai pricingUnknown sehingga tidak merusak estimasi biaya dan tidak dipilih otomatis oleh preset.
+- Variable or negative model prices from OpenRouter (e.g. auto routers) are marked pricingUnknown so they do not break cost estimates and are never auto-selected by presets.
 
 ## [1.1.2] - 2026-12-23
 
-Rilis v1.1.2: perbaikan gerbang login, logout, grafik candlestick, dan favicon logo King Trade.
+Release v1.1.2: fixes for the sign-in gate, sign-out, candlestick chart, and the King Trade logo favicon.
 
-### Diubah
+### Changed
 
-- Favicon dan ikon aplikasi diganti dari logo Svelte menjadi logo King Trade (mahkota di atas gradient ungu-hijau): favicon.ico, favicon.svg, apple-touch-icon, icon-192, icon-512, dan site.webmanifest.
+- The favicon and app icons were replaced from the Svelte logo to the King Trade logo (crown over a purple-green gradient): favicon.ico, favicon.svg, apple-touch-icon, icon-192, icon-512, and site.webmanifest.
 
-### Diperbaiki
+### Fixed
 
-- Gerbang autentikasi di +layout.svelte dipulihkan (sebelumnya terlewati oleh {#if true}) sehingga halaman Terminal, AI Agent, dan Panel Admin hanya tampil untuk pengguna Firebase yang sudah login dan disetujui.
-- Grafik candlestick kembali termuat: request /api/candles dan /api/prices tidak lagi dikirim tanpa ID token (401) karena konten aplikasi tidak dirender sebelum sesi approved.
-- Tombol Keluar kini mengakhiri sesi Firebase lalu mengarahkan pengguna ke layar login dengan window.location.replace sehingga tidak kembali ke tampilan aplikasi.
+- The authentication gate in +layout.svelte was restored (it had been bypassed by {#if true}) so the Terminal, AI Agent and Admin Panel pages only appear to signed-in, approved Firebase users.
+- The candlestick chart loads again: /api/candles and /api/prices requests are no longer sent without an ID token (401) because app content is not rendered before an approved session exists.
+- The Sign out button now ends the Firebase session and sends the user to the sign-in screen with window.location.replace so the app view does not come back.
 
 ## [1.1.1] - 2026-12-23
 
-Rilis v1.1.1: seluruh variabel env dari .env.example dideklarasikan di docker-compose.yml.
+Release v1.1.1: every env variable from .env.example is declared in docker-compose.yml.
 
-### Diubah
+### Changed
 
-- docker-compose.yml kini mendeklarasikan seluruh variabel env dari .env.example (HOST, PORT, PUBLIC_FIREBASE_*, kredensial service account Firebase, OpenRouter, dan Solana) dengan nilai default, sehingga konfigurasi container cukup diisi melalui file .env.
+- docker-compose.yml now declares every env variable from .env.example (HOST, PORT, PUBLIC_FIREBASE_*, Firebase service-account credentials, OpenRouter, and Solana) with defaults, so container configuration is filled in through the .env file alone.
 
 ## [1.1.0] - 2026-12-22
 
-Rilis v1.1.0: autentikasi Firebase, persetujuan pengguna tertutup, Panel Admin Master, dan limit kuota AI harian.
+Release v1.1.0: Firebase authentication, closed user approval, Master Admin panel, and daily AI quota limits.
 
-### Ditambahkan
+### Added
 
-- Autentikasi Firebase (email/kata sandi, Google, dan reset kata sandi) yang membungkus seluruh aplikasi — halaman Terminal, AI Trading Room, serta endpoint /api/* hanya dapat diakses pengguna yang sudah login dan disetujui.
-- Bootstrap Admin Master otomatis untuk pengguna pertama melalui dokumen meta/bootstrap atomik di Cloud Firestore.
-- Panel Admin (/admin) untuk menyetujui atau menangguhkan pengguna, mencari dan memfilter pengguna, memantau pemakaian AI harian, serta mengatur limit kuota per pengguna.
-- Limit kuota AI harian per pengguna (dailyAiRuns dan dailyAiCostUsd) yang ditegakkan di server untuk aksi scan peluang, analisa wallet, debat trade, dan review mingguan.
-- Layar status akses (menunggu persetujuan / ditangguhkan), menu akun dengan progres pemakaian kuota, dan layar panduan setup Firebase bila environment belum lengkap.
-- Endpoint baru: /api/health, /api/auth/config, /api/auth/session, /api/auth/me, /api/admin/users, dan /api/admin/users/[uid].
-- Panduan setup Firebase (docs/AUTH_FIREBASE.md), firestore.rules yang menolak akses langsung klien, firebase.json, serta variabel Firebase di .env.example.
+- Firebase authentication (email/password, Google, and password reset) wrapping the whole app — the Terminal, AI Trading Room and /api/* endpoints are only accessible to signed-in, approved users.
+- Automatic Master Admin bootstrap for the first user through an atomic meta/bootstrap document in Cloud Firestore.
+- Admin Panel (/admin) to approve or suspend users, search and filter users, monitor daily AI usage, and set per-user quota limits.
+- Daily per-user AI quota limits (dailyAiRuns and dailyAiCostUsd) enforced on the server for opportunity scans, wallet analysis, trade debates, and weekly reviews.
+- Access status screens (waiting for approval / suspended), an account menu with quota usage progress, and a Firebase setup guide screen when the environment is incomplete.
+- New endpoints: /api/health, /api/auth/config, /api/auth/session, /api/auth/me, /api/admin/users, and /api/admin/users/[uid].
+- Firebase setup guide (docs/AUTH_FIREBASE.md), firestore.rules denying direct client access, firebase.json, and Firebase variables in .env.example.
 
-### Diubah
+### Changed
 
-- Seluruh request API dari klien kini otomatis menyertakan ID token Firebase; endpoint /api/prices, /api/candles, dan /api/agent/* dilindungi gerbang autentikasi di hooks.server.ts.
-- Healthcheck Docker beralih ke endpoint publik /api/health.
+- Every API request from the client now automatically includes the Firebase ID token; /api/prices, /api/candles and /api/agent/* are protected by the authentication gate in hooks.server.ts.
+- The Docker healthcheck now uses the public /api/health endpoint.
 
-### Keamanan
+### Security
 
-- Firestore hanya diakses dari server melalui service account (REST API + verifikasi ID token via JWKS Google); aturan Firestore menolak seluruh baca/tulis langsung dari browser.
-- Admin Master dilindungi dari penangguhan dan perubahan limit; pengguna berstatus menunggu atau ditangguhkan langsung ditolak server.
+- Firestore is accessed only from the server through a service account (REST API plus ID token verification via Google JWKS); Firestore rules deny all direct browser reads and writes.
+- The Master Admin is protected from suspension and limit changes; pending or suspended users are rejected by the server immediately.
 
 ## [1.0.0] - 2026-12-22
 
-Rilis publik pertama King Trade: terminal trading Solana Mode Paper Trading lengkap dengan AI Trading Room multi-agen.
+King Trade's first public release: a Solana paper-trading terminal complete with a multi-agent AI Trading Room.
 
-### Ditambahkan
+### Added
 
-- Terminal trading Solana Mode Paper Trading dengan watchlist 9 token (SOL, JUP, RAY, WIF, BONK, JTO, PYTH, ORCA, POPCAT), pencarian, filter kategori, favorit, dan sparkline.
-- Grafik candlestick real-time dengan timeframe 1m–1H, histogram volume, indikator MA(7/25), readout OHLCV, serta fallback data deterministik saat API eksternal tidak tersedia.
-- Trade Panel Market & Limit dengan pengaturan slippage, biaya prioritas (Normal, Cepat, Turbo), estimasi output, Order Book interaktif, dan feed transaksi terbaru.
-- Portofolio Paper Trading bersaldo awal 10,000 USDC, 12.5 SOL, dan 850 JUP lengkap dengan posisi, average entry, unrealized/realized PnL, order terbuka, riwayat transaksi, dan Reset Demo.
-- Modal dompet Solana (Paper Trading Wallet, Phantom, Solflare, Backpack) dan persistensi state trading di localStorage.
-- Halaman AI Trading Room (/agent) dengan 10 modul agen OpenRouter: pemindai peluang harian, Whale Tracker, analisa wallet, debat Bull/Bear/Chair, guardrails risiko, auto-paper trading, dan introspeksi mingguan dengan Playbook berversi.
-- Endpoint API internal untuk harga, candle, katalog model OpenRouter, scan peluang, analisa wallet, debat trade, dan review mingguan.
-- Dukungan deployment mandiri melalui Dockerfile multi-stage, docker-compose.yml, dan .env.example, serta dokumentasi PRD, arsitektur, dan desain agen AI.
-- Indikator versi aplikasi di navigasi atas dan modal Versi & Changelog yang menampilkan riwayat rilis langsung di dalam aplikasi.
-- Alur kerja Git: panduan docs/GIT_WORKFLOW.md, template pesan commit (.gitmessage), hook validasi commit (.githooks/commit-msg), dan skrip rilis (bun run release).
+- Solana paper-trading terminal with a 9-token watchlist (SOL, JUP, RAY, WIF, BONK, JTO, PYTH, ORCA, POPCAT), search, category filters, favorites, and a sparkline.
+- Real-time candlestick chart with 1m–1h timeframes, volume histogram, MA(7/25) indicators, OHLCV readout, and a deterministic data fallback when external APIs are unavailable.
+- Market & Limit trade panel with slippage settings, priority fees (Normal, Fast, Turbo), output estimates, an interactive order book, and a recent-trades feed.
+- Paper Trading portfolio with an initial balance of 10,000 USDC, 12.5 SOL and 850 JUP, complete with positions, average entry, unrealized/realized PnL, open orders, transaction history, and Reset Demo.
+- Solana wallet modal (Paper Trading Wallet, Phantom, Solflare, Backpack) and trading state persistence in localStorage.
+- AI Trading Room page (/agent) with 10 OpenRouter agent modules: daily opportunity scanner, Whale Tracker, wallet analysis, Bull/Bear/Chair debate, risk guardrails, auto paper trading, and weekly introspection with a versioned Playbook.
+- Internal API endpoints for prices, candles, the OpenRouter model catalog, opportunity scans, wallet analysis, trade debates, and weekly reviews.
+- Self-hosting support through a multi-stage Dockerfile, docker-compose.yml and .env.example, plus PRD, architecture and AI agent design documentation.
+- An app version indicator in the top navigation and a Version & Changelog modal showing the release history inside the app.
+- Git workflow: the docs/GIT_WORKFLOW.md guide, commit message template (.gitmessage), commit validation hook (.githooks/commit-msg), and release script (bun run release).
 
-### Keamanan
+### Security
 
-- Mode Paper Trading aktif secara default; aplikasi tidak menyimpan private key maupun seed phrase dan seluruh transaksi berjalan dengan saldo virtual.
+- Paper Trading Mode is on by default; the app stores no private keys or seed phrases and every transaction uses virtual balances.

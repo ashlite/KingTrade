@@ -6,7 +6,7 @@ import {
 	verifyRequest
 } from '#lib/server/auth.ts';
 
-/** Mengambil profil & status persetujuan terbaru pengguna yang sedang login. */
+/** Fetches the latest profile & approval status of the signed-in user. */
 export const GET: RequestHandler = async ({ request }) => {
 	const verified = await verifyRequest(request);
 	if (!verified.ok) {

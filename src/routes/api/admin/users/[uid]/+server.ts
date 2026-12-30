@@ -7,12 +7,12 @@ import {
 	type AdminUpdateInput
 } from '#lib/server/auth.ts';
 
-/** Setujui/tangguhkan pengguna dan/atau ubah limit kuota AI harian (khusus Admin Master). */
+/** Approve/suspend a user and/or change daily AI quota limits (Master Admin only). */
 export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 	const auth = getAuthContext(locals);
 	if (auth.profile.role !== 'admin') {
 		return json(
-			{ error: 'Hanya Admin Master yang dapat mengubah akses pengguna.', code: 'FORBIDDEN' },
+			{ error: 'Only the Master Admin can change user access.', code: 'FORBIDDEN' },
 			{ status: 403 }
 		);
 	}
@@ -24,7 +24,7 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 		body = null;
 	}
 	if (!body || typeof body !== 'object') {
-		return json({ error: 'Body JSON tidak valid.', code: 'INVALID_BODY' }, { status: 400 });
+		return json({ error: 'Invalid JSON body.', code: 'INVALID_BODY' }, { status: 400 });
 	}
 
 	try {

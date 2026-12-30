@@ -1,9 +1,36 @@
-export type TokenCategory = 'L1' | 'DeFi' | 'Meme' | 'Oracle' | 'Stable' | 'Lainnya';
+export type TokenCategory = 'L1' | 'DeFi' | 'Meme' | 'Oracle' | 'Stable' | 'Other';
 export type Timeframe = '1m' | '5m' | '15m' | '1h' | '4h' | '1d';
 export type OrderSide = 'buy' | 'sell';
 export type OrderType = 'market' | 'limit';
 export type PriorityTier = 'normal' | 'fast' | 'turbo';
 export type PriceFeedStatus = 'connecting' | 'live' | 'simulated';
+
+export const TOKEN_CATEGORIES: TokenCategory[] = [
+	'L1',
+	'DeFi',
+	'Meme',
+	'Oracle',
+	'Stable',
+	'Other'
+];
+
+const LEGACY_TOKEN_CATEGORY_MAP: Record<string, TokenCategory> = {
+	lainnya: 'Other',
+	other: 'Other'
+};
+
+/**
+ * Normalizes a token category coming from stored or remote state.
+ * Accepts the current English identifiers and the legacy persisted value `Lainnya`.
+ */
+export function normalizeTokenCategory(value: unknown): TokenCategory | null {
+	if (typeof value !== 'string') return null;
+	const trimmed = value.trim();
+	if (!trimmed) return null;
+	const exact = TOKEN_CATEGORIES.find((category) => category === trimmed);
+	if (exact) return exact;
+	return LEGACY_TOKEN_CATEGORY_MAP[trimmed.toLowerCase()] ?? null;
+}
 
 export interface SolanaToken {
 	symbol: string;

@@ -94,7 +94,7 @@
 				? 'bg-emerald-500 text-[#06090e] shadow-sm shadow-emerald-500/25'
 				: 'text-slate-400 hover:text-slate-100'}"
 		>
-			Beli {token.symbol}
+			Buy {token.symbol}
 		</button>
 		<button
 			onclick={() => switchSide('sell')}
@@ -102,7 +102,7 @@
 				? 'bg-rose-500 text-white shadow-sm shadow-rose-500/25'
 				: 'text-slate-400 hover:text-slate-100'}"
 		>
-			Jual {token.symbol}
+			Sell {token.symbol}
 		</button>
 	</div>
 
@@ -143,7 +143,7 @@
 	{#if showSettings}
 		<div class="mb-3 rounded-lg border border-slate-800 bg-[#070b11] p-2.5 text-[11px]">
 			<div class="mb-1.5 flex items-center justify-between">
-				<span class="font-medium text-slate-400">Toleransi Slippage</span>
+				<span class="font-medium text-slate-400">Slippage tolerance</span>
 				<div class="flex gap-1">
 					{#each slippageOptions as opt (opt)}
 						<button
@@ -160,7 +160,7 @@
 
 			<div class="flex items-center justify-between pt-1">
 				<span class="flex items-center gap-1 font-medium text-slate-400">
-					<Zap class="h-3 w-3 text-amber-400" /> Prioritas
+					<Zap class="h-3 w-3 text-amber-400" /> Priority
 				</span>
 				<div class="flex gap-1">
 					{#each ['normal', 'fast', 'turbo'] as tier (tier)}
@@ -183,13 +183,13 @@
 		{#if orderType === 'limit'}
 			<div class="rounded-lg border border-slate-800 bg-[#06090e] px-3 py-2 focus-within:border-purple-500/60">
 				<div class="mb-1 flex items-center justify-between text-[10px] text-slate-500">
-					<span>Harga Limit</span>
+					<span>Limit Price</span>
 					<button
 						type="button"
 						onclick={() => (limitPrice = formatPriceRaw(token.price))}
 						class="cursor-pointer font-mono text-purple-400 hover:text-purple-300"
 					>
-						Gunakan Pasar ({formatPrice(token.price)})
+						Use Market ({formatPrice(token.price)})
 					</button>
 				</div>
 				<div class="flex items-center justify-between gap-2">
@@ -213,9 +213,9 @@
 				: 'border-slate-800 focus-within:border-emerald-500/50'}"
 		>
 			<div class="mb-1 flex items-center justify-between text-[10px]">
-				<span class="text-slate-500">Jumlah {side === 'buy' ? 'Bayar' : 'Jual'}</span>
+				<span class="text-slate-500">Amount {side === 'buy' ? 'to Pay' : 'to Sell'}</span>
 				<span class="font-mono text-slate-400">
-					Saldo:
+					Balance:
 					<span class="font-semibold text-slate-200">
 						{side === 'buy' ? formatUsdc(store.usdcBalance) : `${formatQty(holdingQty)} ${token.symbol}`}
 					</span>
@@ -255,7 +255,7 @@
 		<div class="flex items-center justify-between rounded-lg border border-slate-800/60 bg-[#090e15] px-3 py-2">
 			<div class="flex items-center gap-1.5 text-[11px] text-slate-400">
 				<ArrowDownUp class="h-3.5 w-3.5 text-slate-500" />
-				<span>Estimasi Terima</span>
+				<span>Estimated Receive</span>
 			</div>
 			<div class="text-right font-mono text-xs font-bold tabular-nums text-white">
 				{#if side === 'buy'}
@@ -269,15 +269,15 @@
 		<!-- Fee Breakdown -->
 		<div class="space-y-1 px-0.5 text-[10px]">
 			<div class="flex items-center justify-between text-slate-500">
-				<span>Harga Eksekusi</span>
+				<span>Execution Price</span>
 				<span class="font-mono text-slate-300">{formatPrice(effectivePrice)}</span>
 			</div>
 			<div class="flex items-center justify-between text-slate-500">
-				<span>Biaya Router (0.1%)</span>
+				<span>Router Fee (0.1%)</span>
 				<span class="font-mono text-slate-300">{formatUsdc(swapFeeUsdc)}</span>
 			</div>
 			<div class="flex items-center justify-between text-slate-500">
-				<span>Biaya Prioritas ({PRIORITY_FEES[priority].label})</span>
+				<span>Priority Fee ({PRIORITY_FEES[priority].label})</span>
 				<span class="font-mono text-slate-300">
 					{PRIORITY_FEES[priority].solFee} SOL (~{formatUsdc(priorityFeeUsdc)})
 				</span>
@@ -293,11 +293,11 @@
 				: 'bg-rose-500 text-white shadow-lg shadow-rose-500/20 hover:bg-rose-400'}"
 		>
 			{#if insufficientBalance}
-				Saldo Tidak Mencukupi
+				Insufficient Balance
 			{:else if orderType === 'limit'}
-				Pasang Limit {side === 'buy' ? 'Beli' : 'Jual'} {token.symbol}
+				Place Limit {side === 'buy' ? 'Buy' : 'Sell'} {token.symbol}
 			{:else}
-				{side === 'buy' ? 'Beli' : 'Jual'} {token.symbol} Sekarang
+				{side === 'buy' ? 'Buy' : 'Sell'} {token.symbol} Now
 			{/if}
 		</button>
 
@@ -306,7 +306,7 @@
 			class="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-purple-500/30 bg-purple-500/10 text-[11px] font-semibold text-purple-200 transition hover:bg-purple-500/20"
 		>
 			<Bot class="h-3.5 w-3.5" />
-			<span>Diskusikan {token.symbol} di AI Trading Room</span>
+			<span>Discuss {token.symbol} in the AI Trading Room</span>
 		</a>
 	</form>
 </section>

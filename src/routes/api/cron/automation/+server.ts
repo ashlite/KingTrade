@@ -32,7 +32,7 @@ async function handleCron(request: Request, url: URL): Promise<Response> {
 	if (!expectedSecret) {
 		return json(
 			{
-				error: 'Endpoint cron belum dikonfigurasi di server (isi CRON_SECRET di .env).',
+				error: 'The cron endpoint is not configured on the server (set CRON_SECRET in .env).',
 				code: 'CRON_NOT_CONFIGURED'
 			},
 			{ status: 503 }
@@ -40,14 +40,14 @@ async function handleCron(request: Request, url: URL): Promise<Response> {
 	}
 	if (!secretsMatch(expectedSecret, readProvidedSecret(request, url))) {
 		return json(
-			{ error: 'Secret cron tidak valid.', code: 'CRON_UNAUTHORIZED' },
+			{ error: 'Invalid cron secret.', code: 'CRON_UNAUTHORIZED' },
 			{ status: 401 }
 		);
 	}
 
 	const uid = (url.searchParams.get('uid') ?? '').trim();
 	if (uid && (uid.length > 128 || uid.includes('/'))) {
-		return json({ error: 'Parameter uid tidak valid.', code: 'CRON_INVALID_UID' }, { status: 400 });
+		return json({ error: 'Invalid uid parameter.', code: 'CRON_INVALID_UID' }, { status: 400 });
 	}
 
 	try {
@@ -64,9 +64,9 @@ async function handleCron(request: Request, url: URL): Promise<Response> {
 		if (error instanceof FirebaseAdminError) {
 			return json({ error: error.message, code: error.code }, { status: error.status });
 		}
-		console.error('[cron] siklus otomasi gagal:', error);
+		console.error('[cron] server automation cycle failed:', error);
 		return json(
-			{ error: 'Siklus otomasi server gagal dijalankan.', code: 'CRON_INTERNAL_ERROR' },
+			{ error: 'The server automation cycle failed to run.', code: 'CRON_INTERNAL_ERROR' },
 			{ status: 500 }
 		);
 	}

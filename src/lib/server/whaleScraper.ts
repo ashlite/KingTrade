@@ -36,7 +36,7 @@ function createRng(seedText: string): () => number {
 	};
 }
 
-/** Membuat alamat base58 deterministik untuk daftar wallet simulasi Whale Scrapper. */
+/** Creates a deterministic base58 address for the Whale Scrapper's simulated wallet list. */
 function simulatedAddress(index: number): string {
 	let out = '';
 	for (let i = 0; i < 44; i++) {
@@ -155,7 +155,7 @@ export async function scrapeTopWhales(
 		if (!address || !isValidSolanaAddress(address) || manualSeen.has(address)) continue;
 		if (raw.source === 'scrapper') continue;
 		manualSeen.add(address);
-		const label = typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim().slice(0, 64) : `Wallet Manual #${manualWhales.length + 1}`;
+		const label = typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim().slice(0, 64) : `Manual Wallet #${manualWhales.length + 1}`;
 		const rng = createRng(`manual:${address}`);
 		const winRatePct = Number.isFinite(raw.winRatePct)
 			? Math.max(0, Math.min(100, Number(raw.winRatePct)))
@@ -197,7 +197,7 @@ export async function scrapeTopWhales(
 		};
 	});
 
-	// Kandidat wallet top hasil scrapping: 100 alamat deterministik yang diranking ulang tiap siklus.
+	// Top wallet candidates from scraping: 100 deterministic addresses re-ranked every cycle.
 	const generatedCandidates: Candidate[] = [];
 	for (let index = 1; index <= WHALE_SCRAPER_WALLET_LIMIT; index++) {
 		const address = simulatedAddress(index);
@@ -250,15 +250,15 @@ export async function scrapeTopWhales(
 }
 
 // ---------------------------------------------------------------------------
-// Integrasi webhook Helius (opsional, aktif bila env tersedia)
+// Helius webhook integration (optional, active when the env variables are present)
 // ---------------------------------------------------------------------------
 
 export interface WhaleWebhookConfig {
 	heliusConfigured: boolean;
 	secretConfigured: boolean;
-	/** Endpoint /api/webhooks/whale siap menerima notifikasi (whale secret terisi). */
+	/** The /api/webhooks/whale endpoint is ready to receive notifications (whale secret is set). */
 	available: boolean;
-	/** Pendaftaran webhook otomatis ke Helius tersedia (helius key + secret terisi). */
+	/** Automatic Helius webhook registration is available (Helius key + secret are set). */
 	autoRegister: boolean;
 }
 
@@ -292,8 +292,8 @@ function isLocalHostname(hostname: string): boolean {
 }
 
 /**
- * Mendaftarkan (atau memperbarui) webhook Helius untuk 100 wallet yang dipantau.
- * Jika HELIUS_API_KEY / WHALE_WEBHOOK_SECRET belum diisi, statusnya `available: false`.
+ * Registers (or updates) the Helius webhook for the 100 watched wallets.
+ * When HELIUS_API_KEY / WHALE_WEBHOOK_SECRET are missing, the status is `available: false`.
  */
 export async function syncHeliusWebhook(
 	fetchFn: typeof fetch,
@@ -326,7 +326,7 @@ export async function syncHeliusWebhook(
 			webhookId: options.existingWebhookId ?? null,
 			url: publicUrl,
 			error:
-				'Isi HELIUS_API_KEY untuk pendaftaran webhook otomatis ke Helius (endpoint manual /api/webhooks/whale sudah aktif dengan WHALE_WEBHOOK_SECRET).'
+				'Set HELIUS_API_KEY for automatic webhook registration with Helius (the manual /api/webhooks/whale endpoint is already active with WHALE_WEBHOOK_SECRET).'
 		};
 	}
 
@@ -336,7 +336,7 @@ export async function syncHeliusWebhook(
 			registered: false,
 			webhookId: options.existingWebhookId ?? null,
 			url: null,
-			error: 'URL publik aplikasi tidak diketahui (isi PUBLIC_APP_URL di .env).'
+			error: 'The app public URL is unknown (set PUBLIC_APP_URL in .env).'
 		};
 	}
 
@@ -349,7 +349,7 @@ export async function syncHeliusWebhook(
 			registered: false,
 			webhookId: options.existingWebhookId ?? null,
 			url: publicUrl,
-			error: 'PUBLIC_APP_URL tidak valid.'
+			error: 'PUBLIC_APP_URL is invalid.'
 		};
 	}
 	if (parsedBase.protocol !== 'https:' || isLocalHostname(parsedBase.hostname)) {
@@ -358,7 +358,7 @@ export async function syncHeliusWebhook(
 			registered: false,
 			webhookId: options.existingWebhookId ?? null,
 			url: publicUrl,
-			error: 'Helius membutuhkan URL publik HTTPS. Set PUBLIC_APP_URL ke domain publik aplikasi.'
+			error: 'Helius requires a public HTTPS URL. Set PUBLIC_APP_URL to the app public domain.'
 		};
 	}
 
@@ -409,7 +409,7 @@ export async function syncHeliusWebhook(
 			: createEndpoint;
 		let res = await fetchFn(endpoint, requestInit);
 		if (!res.ok && webhookId && res.status === 404) {
-			// Webhook lama sudah tidak ada di Helius → buat ulang.
+			// The old webhook no longer exists on Helius → recreate it.
 			webhookId = null;
 			res = await fetchFn(createEndpoint, { ...requestInit, method: 'POST' });
 		}
@@ -422,7 +422,7 @@ export async function syncHeliusWebhook(
 				registered: false,
 				webhookId,
 				url: publicUrl,
-				error: `Helius menolak pendaftaran webhook (HTTP ${res.status})${detail ? `: ${detail.slice(0, 140)}` : ''}`
+				error: `Helius rejected the webhook registration (HTTP ${res.status})${detail ? `: ${detail.slice(0, 140)}` : ''}`
 			};
 		}
 
@@ -448,16 +448,16 @@ export async function syncHeliusWebhook(
 			url: publicUrl,
 			error:
 				error instanceof Error && error.name === 'AbortError'
-					? 'Pendaftaran webhook Helius timeout.'
+					? 'The Helius webhook registration timed out.'
 					: error instanceof Error
-						? `Gagal mendaftarkan webhook Helius: ${error.message}`
-						: 'Gagal mendaftarkan webhook Helius.'
+						? `Failed to register the Helius webhook: ${error.message}`
+						: 'Failed to register the Helius webhook.'
 		};
 	}
 }
 
 // ---------------------------------------------------------------------------
-// Parsing payload webhook trading wallet → WhaleSignal
+// Parse wallet trading webhook payloads → WhaleSignal
 // ---------------------------------------------------------------------------
 
 interface RawTokenTransfer {
@@ -481,7 +481,7 @@ interface RawHeliusTx {
 		};
 	};
 	accountData?: Array<{ account?: string }>;
-	// Format ringkas untuk integrasi webhook kustom
+	// Compact format for custom webhook integrations
 	walletAddress?: string;
 	address?: string;
 	symbol?: string;

@@ -69,15 +69,15 @@
 				? 'border-emerald-400 text-white'
 				: 'border-transparent text-slate-500 hover:text-slate-300'}"
 		>
-			Transaksi
+			Trades
 		</button>
 	</div>
 
 	{#if activeTab === 'book'}
 		<!-- Headers -->
 		<div class="grid grid-cols-3 px-3 py-1.5 text-[10px] font-medium text-slate-500">
-			<span>Harga (USDC)</span>
-			<span class="text-right">Jumlah ({token.symbol})</span>
+			<span>Price (USDC)</span>
+			<span class="text-right">Amount ({token.symbol})</span>
 			<span class="text-right">Total</span>
 		</div>
 
@@ -87,7 +87,7 @@
 				{#each book.asks as row (row.price)}
 					<button
 						onclick={() => store.setLimitPriceFromBook(row.price)}
-						title="Klik untuk mengisi harga Limit"
+						title="Click to fill the Limit price"
 						class="relative grid cursor-pointer grid-cols-3 items-center rounded-sm px-2 py-[3px] font-mono text-[11px] tabular-nums transition hover:bg-slate-800/60"
 					>
 						<div
@@ -126,7 +126,7 @@
 				{#each book.bids as row (row.price)}
 					<button
 						onclick={() => store.setLimitPriceFromBook(row.price)}
-						title="Klik untuk mengisi harga Limit"
+						title="Click to fill the Limit price"
 						class="relative grid cursor-pointer grid-cols-3 items-center rounded-sm px-2 py-[3px] font-mono text-[11px] tabular-nums transition hover:bg-slate-800/60"
 					>
 						<div
@@ -145,9 +145,9 @@
 	{:else}
 		<!-- Trade Tape -->
 		<div class="grid grid-cols-3 px-3 py-1.5 text-[10px] font-medium text-slate-500">
-			<span>Harga</span>
-			<span class="text-right">Jumlah</span>
-			<span class="text-right">Waktu</span>
+			<span>Price</span>
+			<span class="text-right">Amount</span>
+			<span class="text-right">Time</span>
 		</div>
 		<div class="flex-1 overflow-y-auto px-1 pb-2">
 			{#each recentTrades as entry (entry.id)}

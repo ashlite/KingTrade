@@ -1,15 +1,16 @@
 import { INITIAL_TOKENS } from './tokens';
-import type {
-	ExecutedTrade,
-	Holding,
-	OpenOrder,
-	OrderSide,
-	PriceFeedStatus,
-	PriorityTier,
-	SolanaToken,
-	Timeframe,
-	ToastMessage,
-	WalletState
+import {
+	normalizeTokenCategory,
+	type ExecutedTrade,
+	type Holding,
+	type OpenOrder,
+	type OrderSide,
+	type PriceFeedStatus,
+	type PriorityTier,
+	type SolanaToken,
+	type Timeframe,
+	type ToastMessage,
+	type WalletState
 } from './types';
 import { formatPrice, formatQty, formatUsdc, generateFakeTxSignature, shortenAddress } from './market';
 import { apiFetch } from './api.ts';
@@ -36,9 +37,9 @@ const DEFAULT_HOLDINGS: Record<string, Holding> = {
 };
 
 export const PRIORITY_FEES: Record<PriorityTier, { label: string; solFee: number; desc: string }> = {
-	normal: { label: 'Normal', solFee: 0.00005, desc: '~0.4s konfirmasi' },
-	fast: { label: 'Cepat', solFee: 0.0005, desc: 'Prioritas tinggi' },
-	turbo: { label: 'Turbo', solFee: 0.0025, desc: 'Eksekusi Jito MEV' }
+	normal: { label: 'Normal', solFee: 0.00005, desc: '~0.4s confirmation' },
+	fast: { label: 'Fast', solFee: 0.0005, desc: 'High priority' },
+	turbo: { label: 'Turbo', solFee: 0.0025, desc: 'Jito MEV execution' }
 };
 
 export const SWAP_FEE_RATE = 0.001; // 0.10% platform/router fee
@@ -155,7 +156,7 @@ class TradingStore {
 		this.syncTimer = null;
 	}
 
-	/** Paksa sinkronisasi state trading dengan cloud (dipakai tombol sinkron manual). */
+	/** Forces a trading state sync with the cloud (used by the manual sync button). */
 	async syncCloudNow(): Promise<void> {
 		if (!this.hydrated && typeof window !== 'undefined') this.init();
 		await this.cloudSync?.whenReady();
@@ -207,7 +208,7 @@ class TradingStore {
 		try {
 			const key = this.storageKey();
 			let raw = localStorage.getItem(key);
-			// Migrasi sekali dari kunci global versi lama ke cache milik akun yang sedang login.
+			// One-time migration from the legacy global key to the signed-in account's cache.
 			if (!raw) {
 				const legacy = localStorage.getItem(STORAGE_KEY);
 				if (legacy) {
@@ -266,6 +267,7 @@ class TradingStore {
 				const prevPrice = previous?.price ?? token.prevPrice ?? token.price;
 				return {
 					...token,
+					category: normalizeTokenCategory(token.category) ?? 'Other',
 					prevPrice,
 					lastDirection:
 						token.price > prevPrice ? 'up' : token.price < prevPrice ? 'down' : 'flat'
@@ -280,7 +282,7 @@ class TradingStore {
 			}
 			this.feedStatus = data.source === 'live' ? 'live' : 'simulated';
 			this.lastSyncAt = data.fetchedAt ?? data.timestamp ?? Date.now();
-			// Order limit paper dieksekusi scheduler/cron server (tanpa browser), hasilnya ditarik via CloudStateSync.
+			// Paper limit orders are executed by the server scheduler/cron (no browser); CloudStateSync pulls the results.
 		} catch {
 			this.feedStatus = 'simulated';
 		} finally {
@@ -291,8 +293,8 @@ class TradingStore {
 	private applyMicroTicks() {
 		this.tps = Math.max(2600, Math.min(5400, Math.round(this.tps + (Math.random() - 0.49) * 240)));
 
-		// Hanya token yang relevan (terpilih, dipegang, order terbuka, dan 40 market cap teratas)
-		// yang di-tick agar daftar ribuan token tetap ringan.
+		// Only relevant tokens (selected, held, in open orders, and the top 40 by market cap)
+		// are ticked so a list of thousands of tokens stays lightweight.
 		const tracked = new Set<string>([this.selectedSymbol]);
 		for (const holding of Object.values(this.holdings)) tracked.add(holding.symbol);
 		for (const order of this.openOrders) tracked.add(order.symbol);
@@ -357,7 +359,7 @@ class TradingStore {
 	): boolean {
 		const token = this.tokens.find((t) => t.symbol === symbol);
 		if (!token || !Number.isFinite(inputAmount) || inputAmount <= 0) {
-			this.addToast('error', 'Jumlah tidak valid', 'Masukkan nilai order lebih besar dari 0.');
+			this.addToast('error', 'Invalid amount', 'Enter an order value greater than 0.');
 			return false;
 		}
 
@@ -369,7 +371,7 @@ class TradingStore {
 		if (side === 'buy') {
 			const usdcSpend = inputAmount;
 			if (usdcSpend > this.usdcBalance + 1e-6) {
-				this.addToast('error', 'Saldo USDC tidak cukup', `Tersedia: ${formatUsdc(this.usdcBalance)}`);
+				this.addToast('error', 'Insufficient USDC balance', `Available: ${formatUsdc(this.usdcBalance)}`);
 				return false;
 			}
 			const swapFee = usdcSpend * SWAP_FEE_RATE;
@@ -407,7 +409,7 @@ class TradingStore {
 			this.saveToStorage();
 			this.addToast(
 				'success',
-				`Berhasil Beli ${symbol}`,
+				`Bought ${symbol}`,
 				`${formatQty(receivedQty)} ${symbol} @ ${formatPrice(execPrice)}`
 			);
 			return true;
@@ -417,8 +419,8 @@ class TradingStore {
 			if (!existing || sellQty > existing.amount + 1e-8) {
 				this.addToast(
 					'error',
-					`Saldo ${symbol} tidak cukup`,
-					`Tersedia: ${formatQty(existing?.amount ?? 0)} ${symbol}`
+					`Insufficient ${symbol} balance`,
+					`Available: ${formatQty(existing?.amount ?? 0)} ${symbol}`
 				);
 				return false;
 			}
@@ -452,8 +454,8 @@ class TradingStore {
 			this.saveToStorage();
 			this.addToast(
 				'success',
-				`Berhasil Jual ${symbol}`,
-				`Terima ${formatUsdc(netUsdc)} (${realizedPnl >= 0 ? '+' : ''}${formatUsdc(realizedPnl)})`
+				`Sold ${symbol}`,
+				`Received ${formatUsdc(netUsdc)} (${realizedPnl >= 0 ? '+' : ''}${formatUsdc(realizedPnl)})`
 			);
 			return true;
 		}
@@ -468,14 +470,14 @@ class TradingStore {
 	): boolean {
 		const token = this.tokens.find((t) => t.symbol === symbol);
 		if (!token || triggerPrice <= 0 || amount <= 0) {
-			this.addToast('error', 'Order tidak valid', 'Periksa harga limit dan jumlah order.');
+			this.addToast('error', 'Invalid order', 'Check the limit price and order amount.');
 			return false;
 		}
 
 		if (side === 'buy') {
 			const usdcValue = amount;
 			if (usdcValue > this.usdcBalance + 1e-6) {
-				this.addToast('error', 'Saldo USDC tidak cukup', `Tersedia: ${formatUsdc(this.usdcBalance)}`);
+				this.addToast('error', 'Insufficient USDC balance', `Available: ${formatUsdc(this.usdcBalance)}`);
 				return false;
 			}
 			this.usdcBalance = Math.max(0, this.usdcBalance - usdcValue);
@@ -496,14 +498,14 @@ class TradingStore {
 			this.saveToStorage();
 			this.addToast(
 				'info',
-				`Limit Beli ${symbol} Dipasang`,
-				`${formatUsdc(usdcValue)} saat harga ≤ ${formatPrice(triggerPrice)}`
+				`Buy Limit ${symbol} Placed`,
+				`${formatUsdc(usdcValue)} when the price is ≤ ${formatPrice(triggerPrice)}`
 			);
 			return true;
 		} else {
 			const existing = this.holdings[symbol];
 			if (!existing || amount > existing.amount + 1e-8) {
-				this.addToast('error', `Saldo ${symbol} tidak cukup`);
+				this.addToast('error', `Insufficient ${symbol} balance`);
 				return false;
 			}
 			const sellQty = Math.min(amount, existing.amount);
@@ -532,8 +534,8 @@ class TradingStore {
 			this.saveToStorage();
 			this.addToast(
 				'info',
-				`Limit Jual ${symbol} Dipasang`,
-				`${formatQty(sellQty)} ${symbol} saat harga ≥ ${formatPrice(triggerPrice)}`
+				`Sell Limit ${symbol} Placed`,
+				`${formatQty(sellQty)} ${symbol} when the price is ≥ ${formatPrice(triggerPrice)}`
 			);
 			return true;
 		}
@@ -563,7 +565,7 @@ class TradingStore {
 
 		this.openOrders = this.openOrders.filter((o) => o.id !== orderId);
 		this.saveToStorage();
-		this.addToast('info', 'Order dibatalkan', `Dana ${order.symbol} dikembalikan ke saldo.`);
+		this.addToast('info', 'Order cancelled', `The ${order.symbol} funds were returned to your balance.`);
 	}
 
 	closePosition(symbol: string) {
@@ -581,7 +583,7 @@ class TradingStore {
 		this.openOrders = [];
 		this.trades = [];
 		this.saveToStorage();
-		this.addToast('info', 'Portofolio demo direset', 'Saldo kembali ke 10,000 USDC, 12.5 SOL & 850 JUP.');
+		this.addToast('info', 'Demo portfolio reset', 'Balance restored to 10,000 USDC, 12.5 SOL and 850 JUP.');
 	}
 
 	async connectWallet(providerName: 'Phantom' | 'Solflare' | 'Backpack' | 'Demo') {
@@ -593,7 +595,7 @@ class TradingStore {
 				address: 'KiNg7xQ4mR9vB2tY6nP8wL3cD5hJ1sA4eF9uG2kT8vM'
 			};
 			this.walletModalOpen = false;
-			this.addToast('success', 'Mode Paper Trading Aktif', 'Aman untuk simulasi tanpa risiko dana asli.');
+			this.addToast('success', 'Paper Trading Mode Active', 'Safe to simulate without risking real funds.');
 			return;
 		}
 
@@ -609,21 +611,21 @@ class TradingStore {
 			if (providerName === 'Phantom') {
 				const provider = w.phantom?.solana ?? (w.solana?.isPhantom ? w.solana : null);
 				if (!provider) {
-					this.addToast('error', 'Phantom belum terpasang', 'Instal ekstensi Phantom atau gunakan Mode Demo.');
+					this.addToast('error', 'Phantom is not installed', 'Install the Phantom extension or use Demo Mode.');
 					return;
 				}
 				const resp = await provider.connect();
 				address = resp.publicKey.toString();
 			} else if (providerName === 'Solflare') {
 				if (!w.solflare) {
-					this.addToast('error', 'Solflare belum terpasang', 'Instal ekstensi Solflare atau gunakan Mode Demo.');
+					this.addToast('error', 'Solflare is not installed', 'Install the Solflare extension or use Demo Mode.');
 					return;
 				}
 				await w.solflare.connect();
 				address = w.solflare.publicKey?.toString() ?? '';
 			} else if (providerName === 'Backpack') {
 				if (!w.backpack?.solana) {
-					this.addToast('error', 'Backpack belum terpasang', 'Instal ekstensi Backpack atau gunakan Mode Demo.');
+					this.addToast('error', 'Backpack is not installed', 'Install the Backpack extension or use Demo Mode.');
 					return;
 				}
 				const resp = await w.backpack.solana.connect();
@@ -638,10 +640,10 @@ class TradingStore {
 					address
 				};
 				this.walletModalOpen = false;
-				this.addToast('success', `${providerName} Terhubung`, shortenAddress(address, 5, 5));
+				this.addToast('success', `${providerName} Connected`, shortenAddress(address, 5, 5));
 			}
 		} catch {
-			this.addToast('error', 'Koneksi dibatalkan', `Gagal menghubungkan ${providerName}.`);
+			this.addToast('error', 'Connection cancelled', `Failed to connect ${providerName}.`);
 		}
 	}
 
@@ -652,7 +654,7 @@ class TradingStore {
 			provider: null,
 			address: null
 		};
-		this.addToast('info', 'Dompet diputuskan');
+		this.addToast('info', 'Wallet disconnected');
 	}
 
 	addToast(type: ToastMessage['type'], title: string, detail?: string) {

@@ -17,7 +17,7 @@
 		id,
 		value,
 		models,
-		placeholder = 'Pilih model',
+		placeholder = 'Select a model',
 		tone = 'primary',
 		disabled = false,
 		onselect
@@ -54,8 +54,8 @@
 	}
 
 	function priceLabel(model: OpenRouterModelInfo): string {
-		if (model.pricingUnknown) return 'Harga variabel';
-		if (model.promptPricePerM <= 0 && model.completionPricePerM <= 0) return 'Gratis';
+		if (model.pricingUnknown) return 'Variable pricing';
+		if (model.promptPricePerM <= 0 && model.completionPricePerM <= 0) return 'Free';
 		return `${formatPrice(model.promptPricePerM)} / ${formatPrice(model.completionPricePerM)}`;
 	}
 
@@ -69,11 +69,11 @@
 	function triggerTitle(): string {
 		if (selectedModel) {
 			const context = selectedModel.contextLength
-				? `, konteks ${formatContext(selectedModel.contextLength)}`
+				? `, ${formatContext(selectedModel.contextLength)} context`
 				: '';
-			return `${selectedModel.name} (${selectedModel.id}) — ${priceLabel(selectedModel)} per 1M token${context}`;
+			return `${selectedModel.name} (${selectedModel.id}) — ${priceLabel(selectedModel)} per 1M tokens${context}`;
 		}
-		if (value) return `${value} — tidak ada di katalog OpenRouter saat ini`;
+		if (value) return `${value} — not in the current OpenRouter catalog`;
 		return placeholder;
 	}
 
@@ -208,9 +208,9 @@
 	{#if selectedMissing}
 		<div
 			class="mt-0.5 truncate text-[9px] text-amber-400/90"
-			title="Model ini tidak ada di katalog OpenRouter saat ini; klik untuk memilih model pengganti."
+			title="This model is not in the current OpenRouter catalog; click to choose a replacement model."
 		>
-			Tidak ada di katalog terkini
+			Not in the current catalog
 		</div>
 	{/if}
 
@@ -229,8 +229,8 @@
 						value={query}
 						oninput={(e) => handleQueryInput(e.currentTarget.value)}
 						onkeydown={handleSearchKeydown}
-						placeholder="Cari model (nama, provider, ID)..."
-						aria-label="Cari model OpenRouter"
+						placeholder="Search models (name, provider, ID)..."
+						aria-label="Search OpenRouter models"
 						spellcheck="false"
 						autocomplete="off"
 						class="h-8 w-full rounded-lg border border-slate-800 bg-[#06090e] pr-7 pl-7 font-mono text-[11px] text-slate-100 placeholder-slate-500 outline-none focus:border-purple-500/60"
@@ -239,7 +239,7 @@
 						<button
 							type="button"
 							onclick={clearQuery}
-							aria-label="Hapus pencarian"
+							aria-label="Clear search"
 							class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer text-slate-500 hover:text-slate-200"
 						>
 							<X class="h-3.5 w-3.5" />
@@ -247,22 +247,22 @@
 					{/if}
 				</div>
 				<div class="mt-1.5 flex items-center justify-between px-0.5 text-[9px] text-slate-500">
-					<span>{filtered.length} dari {models.length} model</span>
-					<span>Terbaru di atas · harga per 1M token</span>
+					<span>{filtered.length} of {models.length} models</span>
+					<span>Newest first · price per 1M tokens</span>
 				</div>
 			</div>
 
 			<div
 				bind:this={listEl}
 				role="listbox"
-				aria-label="Daftar model OpenRouter"
+				aria-label="OpenRouter model list"
 				class="max-h-72 overflow-y-auto p-1"
 			>
 				{#if filtered.length === 0}
 					<div class="px-2 py-6 text-center text-[11px] text-slate-500">
 						{query
-							? `Tidak ada model yang cocok dengan "${query}".`
-							: 'Daftar model belum tersedia.'}
+							? `No models match "${query}".`
+							: 'The model list is not available yet.'}
 					</div>
 				{:else}
 					{#each filtered as m, i (m.id)}

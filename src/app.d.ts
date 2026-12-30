@@ -6,7 +6,7 @@ declare global {
 	namespace App {
 		// interface Error {}
 		interface Locals {
-			/** Diisi oleh hooks.server.ts untuk request /api/* yang sudah terautentikasi & disetujui. */
+			/** Set by hooks.server.ts for authenticated and approved /api/* requests. */
 			auth?: AuthContext;
 		}
 		// interface PageData {}

@@ -7,12 +7,12 @@ import {
 	toAuthFailure
 } from '#lib/server/auth.ts';
 
-/** Daftar seluruh pengguna + ringkasan statistik (khusus Admin Master). */
+/** List all users + summary statistics (Master Admin only). */
 export const GET: RequestHandler = async ({ locals }) => {
 	const auth = getAuthContext(locals);
 	if (auth.profile.role !== 'admin') {
 		return json(
-			{ error: 'Halaman ini khusus Admin Master.', code: 'FORBIDDEN' },
+			{ error: 'This page is for the Master Admin only.', code: 'FORBIDDEN' },
 			{ status: 403 }
 		);
 	}

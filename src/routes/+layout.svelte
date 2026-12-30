@@ -17,8 +17,8 @@
 		authStore.init();
 	});
 
-	// Store trading & AI agent hidup di root layout agar state & sinkronisasi cloud tetap aktif
-	// saat berpindah halaman. Operasi otomasi sendiri berjalan di server (scheduler/cron).
+	// The trading & AI agent stores live in the root layout so state and cloud sync stay active
+	// while navigating between pages. Automation itself runs on the server (scheduler/cron).
 	$effect(() => {
 		if (authStore.status === 'approved') {
 			untrack(() => {
@@ -52,7 +52,7 @@
 		</div>
 		<div class="flex items-center gap-2 text-xs font-semibold text-slate-400">
 			<LoaderCircle class="h-4 w-4 animate-spin text-purple-300" />
-			<span>Memeriksa sesi &amp; status akses...</span>
+			<span>Checking your session &amp; access status...</span>
 		</div>
 	</div>
 {/if}

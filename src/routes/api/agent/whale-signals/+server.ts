@@ -25,9 +25,9 @@ export const GET: RequestHandler = async ({ locals }) => {
 			updatedAt = Number(doc.data.updatedAt) || null;
 		}
 	} catch (error) {
-		console.error('[whale-inbox] gagal membaca inbox:', error);
+		console.error('[whale-inbox] failed to read the inbox:', error);
 		return json(
-			{ error: 'Gagal membaca antrean sinyal webhook whale.', code: 'WHALE_INBOX_ERROR' },
+			{ error: 'Failed to read the whale webhook signal queue.', code: 'WHALE_INBOX_ERROR' },
 			{ status: 503 }
 		);
 	}
@@ -64,9 +64,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		}
 		return json({ ok: true, remaining: remaining.length });
 	} catch (error) {
-		console.error('[whale-inbox] gagal ack sinyal:', error);
+		console.error('[whale-inbox] failed to acknowledge signals:', error);
 		return json(
-			{ error: 'Gagal mengonfirmasi sinyal webhook whale.', code: 'WHALE_INBOX_ERROR' },
+			{ error: 'Failed to acknowledge the whale webhook signals.', code: 'WHALE_INBOX_ERROR' },
 			{ status: 503 }
 		);
 	}

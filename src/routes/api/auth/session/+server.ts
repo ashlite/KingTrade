@@ -7,9 +7,9 @@ import {
 } from '#lib/server/auth.ts';
 
 /**
- * Dipanggil setelah login/registrasi Firebase di browser.
- * - Pengguna pertama yang berhasil diproses otomatis menjadi Admin Master.
- * - Pengguna berikutnya dibuat dengan status `pending` sampai disetujui admin.
+ * Called after Firebase sign-in/registration in the browser.
+ * - The first user processed automatically becomes the Master Admin.
+ * - Later users are created with status `pending` until an admin approves them.
  */
 export const POST: RequestHandler = async ({ request }) => {
 	const verified = await verifyRequest(request);

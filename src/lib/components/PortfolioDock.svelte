@@ -34,7 +34,7 @@
 					? 'border-purple-400 text-white'
 					: 'border-transparent text-slate-500 hover:text-slate-300'}"
 			>
-				Posisi <span class="ml-1 font-mono text-[10px] text-slate-400">({store.positions.length})</span>
+				Positions <span class="ml-1 font-mono text-[10px] text-slate-400">({store.positions.length})</span>
 			</button>
 			<button
 				onclick={() => (activeTab = 'balances')}
@@ -42,7 +42,7 @@
 					? 'border-purple-400 text-white'
 					: 'border-transparent text-slate-500 hover:text-slate-300'}"
 			>
-				Saldo Aset
+				Asset Balances
 			</button>
 			<button
 				onclick={() => (activeTab = 'orders')}
@@ -50,7 +50,7 @@
 					? 'border-purple-400 text-white'
 					: 'border-transparent text-slate-500 hover:text-slate-300'}"
 			>
-				Order Terbuka
+				Open Orders
 				<span class="ml-1 font-mono text-[10px] text-slate-400">({store.openOrders.length})</span>
 			</button>
 			<button
@@ -59,7 +59,7 @@
 					? 'border-purple-400 text-white'
 					: 'border-transparent text-slate-500 hover:text-slate-300'}"
 			>
-				Riwayat <span class="ml-1 font-mono text-[10px] text-slate-400">({store.trades.length})</span>
+				History <span class="ml-1 font-mono text-[10px] text-slate-400">({store.trades.length})</span>
 			</button>
 		</div>
 
@@ -70,7 +70,7 @@
 				: 'border-slate-800 bg-[#0d131c] text-slate-400 hover:border-slate-700 hover:text-white'}"
 		>
 			<RotateCcw class="h-3 w-3" />
-			<span>{confirmReset ? 'Klik lagi untuk Reset' : 'Reset Demo'}</span>
+			<span>{confirmReset ? 'Click again to reset' : 'Reset account'}</span>
 		</button>
 	</div>
 
@@ -79,20 +79,20 @@
 		{#if activeTab === 'positions'}
 			{#if store.positions.length === 0}
 				<div class="flex h-36 flex-col items-center justify-center text-xs text-slate-500">
-					<p>Belum ada posisi token aktif.</p>
-					<p class="mt-1 text-[11px] text-slate-600">Gunakan panel Beli di kanan untuk membuka posisi Solana.</p>
+					<p>No active token positions yet.</p>
+					<p class="mt-1 text-[11px] text-slate-600">Use the Buy panel on the right to open a Solana position.</p>
 				</div>
 			{:else}
 				<table class="w-full min-w-[600px] text-left text-xs">
 					<thead class="sticky top-0 bg-[#0c1118] text-[10px] tracking-wide text-slate-500 uppercase">
 						<tr class="border-b border-slate-800/70">
 							<th class="px-3 py-2 font-medium">Token</th>
-							<th class="px-3 py-2 text-right font-medium">Jumlah</th>
+							<th class="px-3 py-2 text-right font-medium">Amount</th>
 							<th class="px-3 py-2 text-right font-medium">Avg Entry</th>
-							<th class="px-3 py-2 text-right font-medium">Harga Saat Ini</th>
-							<th class="px-3 py-2 text-right font-medium">Nilai (USDC)</th>
+							<th class="px-3 py-2 text-right font-medium">Current Price</th>
+							<th class="px-3 py-2 text-right font-medium">Value (USDC)</th>
 							<th class="px-3 py-2 text-right font-medium">Unrealized PnL</th>
-							<th class="px-3 py-2 text-right font-medium">Aksi</th>
+							<th class="px-3 py-2 text-right font-medium">Action</th>
 						</tr>
 					</thead>
 					<tbody class="divide-y divide-slate-800/40 font-mono text-[11px] tabular-nums">
@@ -133,7 +133,7 @@
 										onclick={() => store.closePosition(pos.symbol)}
 										class="cursor-pointer rounded border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[10px] font-semibold text-rose-300 transition hover:bg-rose-500/20"
 									>
-										Tutup 100%
+										Close 100%
 									</button>
 								</td>
 							</tr>
@@ -148,14 +148,14 @@
 					<div class="flex items-center justify-between">
 						<span class="text-xs font-bold text-white">USDC</span>
 						<span class="rounded bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-sky-300">
-							Kas Tersedia
+							Available Cash
 						</span>
 					</div>
 					<div class="mt-2 font-mono text-base font-bold tabular-nums text-white">
 						{formatUsdc(store.usdcBalance)}
 					</div>
 					<div class="mt-1 font-mono text-[10px] text-slate-500">
-						{((store.usdcBalance / Math.max(store.totalEquityUsdc, 1)) * 100).toFixed(1)}% dari portofolio
+						{((store.usdcBalance / Math.max(store.totalEquityUsdc, 1)) * 100).toFixed(1)}% of the portfolio
 					</div>
 				</div>
 
@@ -194,19 +194,19 @@
 		{:else if activeTab === 'orders'}
 			{#if store.openOrders.length === 0}
 				<div class="flex h-36 flex-col items-center justify-center text-xs text-slate-500">
-					Tidak ada Limit Order terbuka.
+					No open Limit Orders.
 				</div>
 			{:else}
 				<table class="w-full min-w-[540px] text-left text-xs">
 					<thead class="sticky top-0 bg-[#0c1118] text-[10px] tracking-wide text-slate-500 uppercase">
 						<tr class="border-b border-slate-800/70">
-							<th class="px-3 py-2 font-medium">Waktu</th>
+							<th class="px-3 py-2 font-medium">Time</th>
 							<th class="px-3 py-2 font-medium">Pair</th>
-							<th class="px-3 py-2 font-medium">Tipe</th>
-							<th class="px-3 py-2 text-right font-medium">Harga Target</th>
-							<th class="px-3 py-2 text-right font-medium">Jumlah</th>
-							<th class="px-3 py-2 text-right font-medium">Nilai (USDC)</th>
-							<th class="px-3 py-2 text-right font-medium">Batal</th>
+							<th class="px-3 py-2 font-medium">Type</th>
+							<th class="px-3 py-2 text-right font-medium">Target Price</th>
+							<th class="px-3 py-2 text-right font-medium">Amount</th>
+							<th class="px-3 py-2 text-right font-medium">Value (USDC)</th>
+							<th class="px-3 py-2 text-right font-medium">Cancel</th>
 						</tr>
 					</thead>
 					<tbody class="divide-y divide-slate-800/40 font-mono text-[11px] tabular-nums">
@@ -220,7 +220,7 @@
 											? 'bg-emerald-500/15 text-emerald-400'
 											: 'bg-rose-500/15 text-rose-400'}"
 									>
-										Limit {ord.side === 'buy' ? 'Beli' : 'Jual'}
+										Limit {ord.side === 'buy' ? 'Buy' : 'Sell'}
 									</span>
 								</td>
 								<td class="px-3 py-2 text-right text-amber-300">{formatPrice(ord.triggerPrice)}</td>
@@ -231,7 +231,7 @@
 										onclick={() => store.cancelOrder(ord.id)}
 										class="inline-flex cursor-pointer items-center gap-1 rounded border border-slate-700 px-2 py-0.5 font-sans text-[10px] text-slate-300 hover:border-rose-500/50 hover:text-rose-300"
 									>
-										<X class="h-3 w-3" /> Batal
+										<X class="h-3 w-3" /> Cancel
 									</button>
 								</td>
 							</tr>
@@ -242,18 +242,18 @@
 		{:else}
 			{#if store.trades.length === 0}
 				<div class="flex h-36 flex-col items-center justify-center text-xs text-slate-500">
-					Belum ada riwayat transaksi.
+					No transaction history yet.
 				</div>
 			{:else}
 				<table class="w-full min-w-[600px] text-left text-xs">
 					<thead class="sticky top-0 bg-[#0c1118] text-[10px] tracking-wide text-slate-500 uppercase">
 						<tr class="border-b border-slate-800/70">
-							<th class="px-3 py-2 font-medium">Waktu</th>
+							<th class="px-3 py-2 font-medium">Time</th>
 							<th class="px-3 py-2 font-medium">Pair</th>
-							<th class="px-3 py-2 font-medium">Arah</th>
-							<th class="px-3 py-2 text-right font-medium">Harga</th>
-							<th class="px-3 py-2 text-right font-medium">Jumlah</th>
-							<th class="px-3 py-2 text-right font-medium">Nilai</th>
+							<th class="px-3 py-2 font-medium">Side</th>
+							<th class="px-3 py-2 text-right font-medium">Price</th>
+							<th class="px-3 py-2 text-right font-medium">Amount</th>
+							<th class="px-3 py-2 text-right font-medium">Value</th>
 							<th class="px-3 py-2 text-right font-medium">Realized PnL</th>
 							<th class="px-3 py-2 text-right font-medium">Tx</th>
 						</tr>
@@ -269,7 +269,7 @@
 											? 'bg-emerald-500/15 text-emerald-400'
 											: 'bg-rose-500/15 text-rose-400'}"
 									>
-										{tr.side === 'buy' ? 'BELI' : 'JUAL'}
+										{tr.side === 'buy' ? 'BUY' : 'SELL'}
 									</span>
 								</td>
 								<td class="px-3 py-2 text-right text-slate-200">{formatPrice(tr.price)}</td>

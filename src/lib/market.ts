@@ -8,7 +8,7 @@ export function getPriceDecimals(price: number): number {
 	if (price >= 0.1) return 4;
 	if (price >= 0.01) return 5;
 	if (price >= 0.0001) return 8;
-	// Harga mikro (mis. token meme baru): tampilkan ~4 angka signifikan, maksimal 14 desimal.
+	// Micro prices (e.g. new meme tokens): show ~4 significant digits, at most 14 decimals.
 	return Math.min(14, Math.max(8, Math.ceil(-Math.log10(price)) + 3));
 }
 
@@ -67,7 +67,7 @@ export function shortenAddress(addr: string, start = 4, end = 4): string {
 
 export function formatTimeAgo(timestampMs: number): string {
 	const d = new Date(timestampMs);
-	return d.toLocaleTimeString('id-ID', {
+	return d.toLocaleTimeString('en-US', {
 		hour: '2-digit',
 		minute: '2-digit',
 		second: '2-digit',

@@ -13,8 +13,10 @@ export type AgentModuleId =
 export type AgentExecutionMode = 'advisory' | 'semi-auto' | 'auto-paper';
 export type WeeklyApplyMode = 'review-and-approve' | 'auto-apply-bounded';
 export type AgentStance = 'BULLISH' | 'BEARISH' | 'CAUTIOUS' | 'NEUTRAL' | 'BUY' | 'SELL' | 'HOLD';
-export type RoutingPreset = 'hemat' | 'seimbang' | 'pro' | 'kustom';
+export type RoutingPreset = 'economy' | 'balanced' | 'pro' | 'custom';
 export type DiscoveryIntensity = 'low' | 'medium' | 'high' | 'custom';
+export type AgentGroup = 'Discovery' | 'Analysis' | 'Debate & Decisions' | 'Evaluation';
+export type WalletRiskLevel = 'Low' | 'Low-Medium' | 'Medium' | 'High';
 
 export interface OpenRouterModelInfo {
 	id: string;
@@ -22,9 +24,9 @@ export interface OpenRouterModelInfo {
 	promptPricePerM: number;
 	completionPricePerM: number;
 	contextLength: number;
-	/** Unix timestamp (detik) waktu model ditambahkan di OpenRouter. */
+	/** Unix timestamp (seconds) when the model was added on OpenRouter. */
 	created?: number;
-	/** True jika OpenRouter tidak memberi harga tetap (mis. router otomatis). */
+	/** True when OpenRouter gives no fixed price (e.g. auto routers). */
 	pricingUnknown?: boolean;
 }
 
@@ -38,22 +40,22 @@ export interface ModuleModelConfig {
 export interface AgentModuleMeta {
 	id: AgentModuleId;
 	label: string;
-	group: 'Discovery' | 'Analis' | 'Debat & Keputusan' | 'Evaluasi';
+	group: AgentGroup;
 	description: string;
 }
 
 export interface AutomationConfig {
 	dailyScanEnabled: boolean;
-	/** Intensitas pencarian peluang otomatis saat Auto-Trader aktif. */
+	/** Opportunity discovery intensity while Auto-Trader is on. */
 	discoveryIntensity: DiscoveryIntensity;
-	/** Interval efektif (menit); dipakai langsung saat discoveryIntensity = 'custom'. */
+	/** Effective interval (minutes); used directly when discoveryIntensity = 'custom'. */
 	scanIntervalMinutes: number;
 	minOpportunityScore: number;
 	autoDebateScanner: boolean;
 	autoTradeWhaleSignals: boolean;
 	minWhaleTxUsd: number;
 	executionMode: AgentExecutionMode;
-	/** Whale Scrapper mencari & memperbarui posisi 100 wallet top setiap 3 hari. */
+	/** The Whale Scrapper finds and refreshes the positions of the top 100 wallets every 3 days. */
 	whaleScraperEnabled: boolean;
 	weeklyReviewEnabled: boolean;
 	weeklyReviewDay: string;
@@ -91,7 +93,7 @@ export interface WhaleWallet {
 	avgTradeUsd: number;
 	active: boolean;
 	addedAt: number;
-	/** Peringkat 1–100 hasil Whale Scrapper. */
+	/** Rank 1–100 from the Whale Scrapper. */
 	rank?: number;
 	source?: 'manual' | 'scrapper';
 	lastScrapedAt?: number;
@@ -109,10 +111,10 @@ export interface WhaleSignal {
 	entryPrice: number;
 	timestamp: number;
 	status: 'new' | 'debated' | 'executed' | 'blocked';
-	/** Asal sinyal: simulasi lokal atau webhook trading wallet (Helius). */
+	/** Signal origin: local simulation or wallet trading webhook (Helius). */
 	source?: 'simulated' | 'webhook' | 'manual';
 	txSignature?: string;
-	/** Hasil analisa modul smart_money (Whale Scrapper) atas sinyal trading. */
+	/** Analysis result of the smart_money module (Whale Scrapper) for a trading signal. */
 	analysis?: string;
 	analysisStance?: AgentStance;
 	analysisKeyPoints?: string[];
@@ -153,7 +155,7 @@ export interface WalletAnalysisReport {
 	address: string;
 	classification: string;
 	riskScore: number;
-	riskLevel: 'Rendah' | 'Rendah-Sedang' | 'Sedang' | 'Tinggi';
+	riskLevel: WalletRiskLevel;
 	summary: string;
 	metrics: {
 		estimatedEquityUsd: number;
@@ -241,7 +243,7 @@ export interface ParameterProposal {
 	reason: string;
 }
 
-/** Status eksekusi otomasi yang dijalankan scheduler/cron di server. */
+/** Automation execution status from the scheduler/cron running on the server. */
 export interface ServerAutomationState {
 	lastRunAt?: number | null;
 	lastAction?: string | null;

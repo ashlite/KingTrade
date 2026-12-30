@@ -33,9 +33,9 @@ function schedulerGlobal(): GlobalWithScheduler {
 }
 
 /**
- * Scheduler internal ala cron yang berjalan di proses server (tanpa browser).
- * Dinyalakan sekali dari hook `init` SvelteKit. Bisa dimatikan dengan
- * AUTOMATION_SCHEDULER_ENABLED=false bila ingin memakai cron eksternal saja.
+ * Internal cron-like scheduler that runs in the server process (no browser).
+ * Started once from the SvelteKit `init` hook. Can be disabled with
+ * AUTOMATION_SCHEDULER_ENABLED=false when only an external cron is wanted.
  */
 export function startAutomationScheduler(): void {
 	const g = schedulerGlobal();
@@ -57,7 +57,7 @@ export function startAutomationScheduler(): void {
 
 	if (!enabled) {
 		console.log(
-			'[automation] Scheduler internal nonaktif (AUTOMATION_SCHEDULER_ENABLED=false). Gunakan endpoint cron eksternal bila perlu.'
+			'[automation] Internal scheduler disabled (AUTOMATION_SCHEDULER_ENABLED=false). Use the external cron endpoint if needed.'
 		);
 		return;
 	}
@@ -73,7 +73,7 @@ export function startAutomationScheduler(): void {
 			state.lastError = null;
 			if (summary.actions.length > 0) {
 				console.log(
-					`[automation] selesai: ${summary.actions.length} aksi untuk ${summary.usersProcessed}/${summary.usersChecked} pengguna (${summary.durationMs} ms)`
+					`[automation] finished: ${summary.actions.length} actions for ${summary.usersProcessed}/${summary.usersChecked} users (${summary.durationMs} ms)`
 				);
 			}
 			for (const result of summary.results) {
@@ -84,7 +84,7 @@ export function startAutomationScheduler(): void {
 		} catch (error) {
 			state.lastTickAt = Date.now();
 			state.lastError = error instanceof Error ? error.message : 'unknown';
-			console.error('[automation] siklus gagal:', error);
+			console.error('[automation] cycle failed:', error);
 		} finally {
 			state.running = false;
 		}
@@ -96,12 +96,12 @@ export function startAutomationScheduler(): void {
 	state.startupTimer = setTimeout(() => {
 		void tick();
 	}, 5000);
-	// Jangan menahan proses tetap hidup hanya karena timer (server sudah menahan event loop).
+	// Do not keep the process alive just for the timer (the server already holds the event loop).
 	(state.timer as { unref?: () => void }).unref?.();
 	(state.startupTimer as { unref?: () => void }).unref?.();
 
 	console.log(
-		`[automation] Scheduler internal aktif — tick tiap ${state.intervalSeconds} detik (otomasi berjalan di server tanpa browser).`
+		`[automation] Internal scheduler active — tick every ${state.intervalSeconds} seconds (automation runs on the server without a browser).`
 	);
 }
 

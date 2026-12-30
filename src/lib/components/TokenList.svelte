@@ -15,14 +15,14 @@
 	let visibleLimit = $state(PAGE_SIZE);
 
 	const tabs: Array<{ key: CategoryFilter; label: string }> = [
-		{ key: 'ALL', label: 'Semua' },
-		{ key: 'FAV', label: 'Favorit' },
+		{ key: 'ALL', label: 'All' },
+		{ key: 'FAV', label: 'Watchlist' },
 		{ key: 'L1', label: 'L1' },
 		{ key: 'DeFi', label: 'DeFi' },
 		{ key: 'Meme', label: 'Meme' },
 		{ key: 'Oracle', label: 'Oracle' },
 		{ key: 'Stable', label: 'Stable' },
-		{ key: 'Lainnya', label: 'Lainnya' }
+		{ key: 'Other', label: 'Other' }
 	];
 
 	let filtered = $derived.by(() => {
@@ -74,13 +74,13 @@
 		<div class="mb-2.5 flex items-center justify-between">
 			<div class="flex items-center gap-1.5 text-xs font-bold tracking-wide text-slate-200 uppercase">
 				<TrendingUp class="h-3.5 w-3.5 text-emerald-400" />
-				<span>Pasar Solana</span>
+				<span>Solana Markets</span>
 			</div>
 			<span
 				class="font-mono text-[10px] text-slate-500"
-				title="Diurutkan berdasarkan market cap terbesar"
+				title="Sorted by largest market cap"
 			>
-				{filtered.length} Pair
+				{filtered.length} Pairs
 			</span>
 		</div>
 
@@ -90,7 +90,7 @@
 				type="text"
 				value={query}
 				oninput={(e) => handleQueryInput(e.currentTarget.value)}
-				placeholder="Cari simbol, nama, mint..."
+				placeholder="Search symbol, name, mint..."
 				class="h-8 w-full rounded-lg border border-slate-800 bg-[#06090e] pr-2.5 pl-8 text-xs text-slate-100 placeholder-slate-500 transition outline-none focus:border-purple-500/60"
 			/>
 		</div>
@@ -116,8 +116,8 @@
 	<div
 		class="grid grid-cols-[minmax(0,1fr)_auto] border-b border-slate-800/60 px-3 py-1.5 text-[10px] font-medium tracking-wide text-slate-500 uppercase"
 	>
-		<span title="Diurutkan berdasarkan market cap terbesar">Token / Kap. Pasar</span>
-		<span class="text-right">Harga / 24j</span>
+		<span title="Sorted by largest market cap">Token / Market Cap</span>
+		<span class="text-right">Price / 24h</span>
 	</div>
 
 	<!-- Token rows -->
@@ -149,7 +149,7 @@
 							e.stopPropagation();
 							store.toggleFavorite(token.symbol);
 						}}
-						aria-label="Toggle favorit {token.symbol}"
+						aria-label="Toggle {token.symbol} in the watchlist"
 						class="shrink-0 cursor-pointer p-0.5 transition {store.favorites.includes(token.symbol)
 							? 'text-amber-400'
 							: 'text-slate-700 hover:text-slate-400'}"
@@ -178,7 +178,7 @@
 						</div>
 						<div
 							class="mt-0.5 font-mono text-[10px] text-slate-500"
-							title="Volume 24j: {formatCompact(token.volume24h)}"
+							title="24h volume: {formatCompact(token.volume24h)}"
 						>
 							{formatCompact(token.marketCap)}
 						</div>
@@ -207,8 +207,8 @@
 		{:else}
 			<div class="px-4 py-10 text-center text-xs text-slate-500">
 				{query.trim()
-					? `Tidak ada token ditemukan untuk "${query}".`
-					: 'Belum ada token di kategori ini.'}
+					? `No tokens found for "${query}".`
+					: 'There are no tokens in this category yet.'}
 			</div>
 		{/each}
 
@@ -219,7 +219,7 @@
 					onclick={() => (visibleLimit += PAGE_SIZE)}
 					class="w-full cursor-pointer rounded-lg border border-slate-800 bg-[#0d131c] px-3 py-2 text-[11px] font-semibold text-slate-300 transition hover:border-purple-500/40 hover:text-white"
 				>
-					Tampilkan lebih banyak ({remaining} lagi)
+					Show more ({remaining} left)
 				</button>
 			</div>
 		{/if}

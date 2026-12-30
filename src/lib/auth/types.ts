@@ -2,14 +2,14 @@ export type UserRole = 'admin' | 'user';
 export type UserStatus = 'pending' | 'approved' | 'suspended';
 
 export interface UserLimits {
-	/** Maksimum aksi AI (scan, analisa wallet, debat, review mingguan) per hari. */
+	/** Maximum AI actions (scan, wallet analysis, debate, weekly review) per day. */
 	dailyAiRuns: number;
-	/** Maksimum estimasi biaya OpenRouter (USD) per hari. */
+	/** Maximum estimated OpenRouter cost (USD) per day. */
 	dailyAiCostUsd: number;
 }
 
 export interface UserUsage {
-	/** Tanggal pemakaian dalam format YYYY-MM-DD (zona waktu WIB). */
+	/** Usage date in YYYY-MM-DD format (WIB timezone). */
 	date: string;
 	aiRuns: number;
 	aiCostUsd: number;
@@ -47,7 +47,7 @@ export interface AdminUsersResponse {
 	today: string;
 }
 
-/** Konteks autentikasi yang ditempel ke `event.locals.auth` oleh hooks.server.ts. */
+/** Authentication context attached to `event.locals.auth` by hooks.server.ts. */
 export interface AuthContext {
 	uid: string;
 	email: string;
@@ -61,7 +61,7 @@ export const DEFAULT_USER_LIMITS: UserLimits = {
 	dailyAiCostUsd: 0.5
 };
 
-/** Ditampilkan untuk Admin Master; Admin Master selalu melewati pemeriksaan kuota. */
+/** Shown for the Master Admin; the Master Admin always bypasses quota checks. */
 export const MASTER_ADMIN_LIMITS: UserLimits = {
 	dailyAiRuns: 100000,
 	dailyAiCostUsd: 1000
@@ -72,7 +72,7 @@ export const LIMIT_BOUNDS = {
 	dailyAiCostUsd: { min: 0, max: 1000 }
 } as const;
 
-/** Offset WIB (UTC+7) agar reset kuota harian konsisten pukul 00:00 WIB. */
+/** WIB offset (UTC+7) so the daily quota reset is consistently at 00:00 WIB. */
 export const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 export function todayWib(now: number = Date.now()): string {

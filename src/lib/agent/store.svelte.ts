@@ -12,6 +12,8 @@ import {
 	WHALE_SCRAPER_WALLET_LIMIT,
 	buildRoutingPreset,
 	discoveryIntensityLabel,
+	normalizeReviewDay,
+	normalizeRoutingPreset,
 	resolveDiscoveryIntervalMinutes
 } from './defaults.ts';
 import type {
@@ -39,7 +41,7 @@ import { CloudStateSync } from '#lib/cloudState.svelte.ts';
 import { authStore } from '#lib/auth.svelte.ts';
 
 const AGENT_STORAGE_KEY = 'king-trade-agent-v1';
-const VALID_ROUTING_PRESETS: RoutingPreset[] = ['hemat', 'seimbang', 'pro', 'kustom'];
+const VALID_ROUTING_PRESETS: RoutingPreset[] = ['economy', 'balanced', 'pro', 'custom'];
 
 interface PersistedAgentState {
 	autoTraderEnabled: boolean;
@@ -84,9 +86,9 @@ class AgentStore {
 	modelsRefreshing = $state(false);
 	availableModels = $state<OpenRouterModelInfo[]>([...FALLBACK_OPENROUTER_MODELS]);
 
-	routingPreset = $state<RoutingPreset>('seimbang');
+	routingPreset = $state<RoutingPreset>('balanced');
 	moduleConfigs = $state<Record<AgentModuleId, ModuleModelConfig>>(
-		structuredClone(ROUTING_PRESETS.seimbang)
+		structuredClone(ROUTING_PRESETS.balanced)
 	);
 	automation = $state<AutomationConfig>({ ...DEFAULT_AUTOMATION });
 	guardrails = $state<GuardrailsConfig>({ ...DEFAULT_GUARDRAILS });
@@ -148,23 +150,23 @@ class AgentStore {
 			return {
 				state: 'off' as const,
 				label: 'Auto-Trader OFF',
-				detail: 'Nyalakan Auto-Trader untuk memulai pencarian peluang berkala.',
+				detail: 'Turn on Auto-Trader to start periodic opportunity discovery.',
 				nextAt: null as number | null
 			};
 		}
 		if (!this.automation.dailyScanEnabled) {
 			return {
 				state: 'paused' as const,
-				label: 'Discovery Otomatis Nonaktif',
-				detail: 'Aktifkan Discovery Otomatis di tab Model & Guardrails.',
+				label: 'Automatic Discovery Disabled',
+				detail: 'Enable Automatic Discovery in the Model & Guardrails tab.',
 				nextAt: null as number | null
 			};
 		}
 		if (this.discoveryPausedUntil && this.discoveryPausedUntil > now) {
 			return {
 				state: 'paused' as const,
-				label: 'Discovery Dijeda (Kuota AI)',
-				detail: 'Kuota/biaya AI harian habis. Discovery otomatis dilanjutkan setelah reset 00:00 WIB.',
+				label: 'Discovery Paused (AI Quota)',
+				detail: 'The daily AI quota or cost limit is exhausted. Automatic discovery resumes after the 00:00 WIB reset.',
 				nextAt: this.discoveryPausedUntil
 			};
 		}
@@ -172,7 +174,7 @@ class AgentStore {
 		if (quotaReason) {
 			return {
 				state: 'paused' as const,
-				label: 'Discovery Dijeda (Kuota AI)',
+				label: 'Discovery Paused (AI Quota)',
 				detail: quotaReason,
 				nextAt: this.nextDiscoveryAt
 			};
@@ -183,31 +185,31 @@ class AgentStore {
 		) {
 			return {
 				state: 'paused' as const,
-				label: 'Discovery Dijeda (Budget LLM)',
-				detail: `Biaya LLM hari ini ($${this.dailyLlmCostUsd.toFixed(4)}) mencapai batas $${this.guardrails.maxDailyCostUsd.toFixed(2)}.`,
+				label: 'Discovery Paused (LLM Budget)',
+				detail: `Today's LLM cost ($${this.dailyLlmCostUsd.toFixed(4)}) has reached the $${this.guardrails.maxDailyCostUsd.toFixed(2)} limit.`,
 				nextAt: this.nextDiscoveryAt
 			};
 		}
 		if (open >= max) {
 			return {
 				state: 'paused' as const,
-				label: `Slot Posisi Penuh (${open}/${max})`,
-				detail: 'Discovery menunggu sampai salah satu posisi terbuka ditutup.',
+				label: `Position Slots Full (${open}/${max})`,
+				detail: 'Discovery waits until one of the open positions is closed.',
 				nextAt: this.nextDiscoveryAt
 			};
 		}
 		if (this.scanning || this.autoCycleActive || this.debating) {
 			return {
 				state: 'running' as const,
-				label: 'Discovery Sedang Berjalan',
-				detail: 'Memindai peluang & mengevaluasi kandidat...',
+				label: 'Discovery Running',
+				detail: 'Scanning opportunities and evaluating candidates...',
 				nextAt: this.nextDiscoveryAt
 			};
 		}
 		return {
 			state: 'active' as const,
-			label: 'Discovery Otomatis Aktif',
-			detail: `Intensitas ${this.discoveryIntensityText} • tiap ${this.discoveryIntervalMinutes} menit • ${open}/${max} slot posisi terpakai`,
+			label: 'Automatic Discovery Active',
+			detail: `${this.discoveryIntensityText} intensity • every ${this.discoveryIntervalMinutes} minutes • ${open}/${max} position slots used`,
 			nextAt: this.nextDiscoveryAt
 		};
 	});
@@ -236,18 +238,18 @@ class AgentStore {
 	}
 
 	private async bootstrapAfterCloud(): Promise<void> {
-		// Tunggu state cloud diterapkan/diputuskan dulu agar katalog model tidak menimpa
-		// konfigurasi kustom milik pengguna dari perangkat lain.
+		// Wait until the cloud state has been applied/decided so the model catalog does not
+		// overwrite the user's custom configuration from another device.
 		await this.cloudSync?.whenReady();
 		await this.fetchModels();
 		this.readyForScheduling = true;
 		this.ensureSchedulers();
 		void this.fetchWhaleScraperStatus();
-		// Sinyal whale, discovery, Whale Scrapper, dan review mingguan diproses scheduler server.
-		// Klien hanya menyegarkan jam untuk hitung mundur UI; state otomasi ditarik oleh CloudStateSync.
+		// Whale signals, discovery, the Whale Scrapper and weekly reviews are processed by the server scheduler.
+		// The client only refreshes the clock for UI countdowns; CloudStateSync pulls automation state.
 	}
 
-	/** Memastikan jam UI untuk hitung mundur berjalan (bukan scheduler otomasi; otomasi ada di server). */
+	/** Ensures the UI countdown clock runs (not an automation scheduler; automation lives on the server). */
 	ensureSchedulers(): void {
 		if (!this.hydrated || !this.readyForScheduling || typeof window === 'undefined') return;
 		if (this.schedulerTimer) return;
@@ -255,7 +257,7 @@ class AgentStore {
 		this.onSchedulerTick();
 	}
 
-	/** Menghentikan jam UI sementara (mis. saat pengguna keluar). */
+	/** Stops the UI clock temporarily (e.g. when the user signs out). */
 	stopSchedulers(): void {
 		if (this.schedulerTimer) clearInterval(this.schedulerTimer);
 		this.schedulerTimer = null;
@@ -273,18 +275,18 @@ class AgentStore {
 		const limits = user.limits;
 		if (usage.date !== todayWibDate(this.nowMs)) return null;
 		if (usage.aiRuns >= limits.dailyAiRuns) {
-			return `Kuota aksi AI harian habis (${usage.aiRuns}/${limits.dailyAiRuns}). Dilanjutkan setelah reset 00:00 WIB atau setelah Admin Master menaikkan limit.`;
+			return `The daily AI action quota is exhausted (${usage.aiRuns}/${limits.dailyAiRuns}). It resumes after the 00:00 WIB reset or after the Master Admin raises the limit.`;
 		}
 		if (usage.aiCostUsd >= limits.dailyAiCostUsd) {
-			return `Batas biaya AI harian tercapai ($${usage.aiCostUsd.toFixed(4)} / $${limits.dailyAiCostUsd.toFixed(2)}).`;
+			return `The daily AI cost limit has been reached ($${usage.aiCostUsd.toFixed(4)} / $${limits.dailyAiCostUsd.toFixed(2)}).`;
 		}
 		return null;
 	}
 
 	private getAutoDiscoveryBlockReason(): string | null {
-		if (!this.automation.dailyScanEnabled) return 'Discovery otomatis dinonaktifkan di Pengaturan Agen.';
+		if (!this.automation.dailyScanEnabled) return 'Automatic discovery is disabled in Agent Settings.';
 		if (this.discoveryPausedUntil && this.discoveryPausedUntil > Date.now()) {
-			return 'Kuota/biaya AI harian habis; discovery menunggu reset 00:00 WIB.';
+			return 'The daily AI quota or cost limit is exhausted; discovery waits for the 00:00 WIB reset.';
 		}
 		const quotaReason = this.quotaBlockedReason();
 		if (quotaReason) return quotaReason;
@@ -292,10 +294,10 @@ class AgentStore {
 			this.guardrails.maxDailyCostUsd > 0 &&
 			this.dailyLlmCostUsd >= this.guardrails.maxDailyCostUsd
 		) {
-			return 'Budget LLM harian tercapai.';
+			return 'The daily LLM budget has been reached.';
 		}
 		if (store.positions.length >= this.guardrails.maxConcurrentPositions) {
-			return `Slot posisi terbuka penuh (${store.positions.length}/${this.guardrails.maxConcurrentPositions}).`;
+			return `Open position slots are full (${store.positions.length}/${this.guardrails.maxConcurrentPositions}).`;
 		}
 		return null;
 	}
@@ -340,7 +342,7 @@ class AgentStore {
 				Math.min(23, Math.round(patch.weeklyReviewHourWib))
 			);
 		}
-		// Server akan menghitung ulang jadwal berikutnya dari lastWeeklyReviewAt/pengaturan baru.
+		// The server will recompute the next schedule from lastWeeklyReviewAt/the new settings.
 		this.nextWeeklyReviewAt = null;
 		this.save();
 	}
@@ -353,7 +355,7 @@ class AgentStore {
 		this.applyDiscoverySettings();
 	}
 
-	/** Paksa sinkronisasi state agen dengan cloud (dipakai tombol sinkron manual). */
+	/** Forces an agent state sync with the cloud (used by the manual sync button). */
 	async syncCloudNow(): Promise<void> {
 		if (!this.hydrated && typeof window !== 'undefined') this.init();
 		await this.cloudSync?.whenReady();
@@ -387,16 +389,20 @@ class AgentStore {
 
 	private applyPersistedData(p: Partial<PersistedAgentState>): void {
 		if (typeof p.autoTraderEnabled === 'boolean') this.autoTraderEnabled = p.autoTraderEnabled;
-		if (p.routingPreset && VALID_ROUTING_PRESETS.includes(p.routingPreset)) {
-			this.routingPreset = p.routingPreset;
+		if (p.routingPreset) {
+			// Accepts both the current English preset identifiers and the legacy Indonesian ones.
+			const preset = normalizeRoutingPreset(p.routingPreset);
+			if (preset && VALID_ROUTING_PRESETS.includes(preset)) {
+				this.routingPreset = preset;
+			}
 		}
 		if (p.moduleConfigs && typeof p.moduleConfigs === 'object' && !Array.isArray(p.moduleConfigs)) {
-			this.moduleConfigs = { ...structuredClone(ROUTING_PRESETS.seimbang), ...p.moduleConfigs };
+			this.moduleConfigs = { ...structuredClone(ROUTING_PRESETS.balanced), ...p.moduleConfigs };
 		}
 		if (p.automation && typeof p.automation === 'object') {
 			const stored = p.automation as Partial<AutomationConfig>;
 			if (stored.discoveryIntensity === undefined) {
-				// Migrasi state lama: pakai interval tersimpan sebagai mode kustom bila berbeda dari default.
+				// Legacy state migration: use the stored interval as custom mode when it differs from the default.
 				const storedInterval = Math.round(Number(stored.scanIntervalMinutes));
 				const useCustom =
 					Number.isFinite(storedInterval) &&
@@ -413,6 +419,9 @@ class AgentStore {
 			} else {
 				this.automation = { ...DEFAULT_AUTOMATION, ...stored };
 			}
+			// Accepts both English day names and legacy Indonesian day names (e.g. "Minggu").
+			this.automation.weeklyReviewDay =
+				normalizeReviewDay(this.automation.weeklyReviewDay) ?? DEFAULT_AUTOMATION.weeklyReviewDay;
 			this.automation.scanIntervalMinutes = resolveDiscoveryIntervalMinutes(this.automation);
 		}
 		if (p.guardrails && typeof p.guardrails === 'object') {
@@ -470,7 +479,7 @@ class AgentStore {
 		try {
 			const key = this.storageKey();
 			let raw = localStorage.getItem(key);
-			// Migrasi sekali dari kunci global versi lama ke cache milik akun yang sedang login.
+			// One-time migration from the legacy global key to the signed-in account's cache.
 			if (!raw) {
 				const legacy = localStorage.getItem(AGENT_STORAGE_KEY);
 				if (legacy) {
@@ -516,10 +525,10 @@ class AgentStore {
 			this.modelsUpdatedAt = data.fetchedAt ?? Date.now();
 			if (Array.isArray(data.models) && data.models.length > 0) {
 				this.availableModels = data.models;
-				// Preset selalu mengikuti katalog terkini; konfigurasi kustom pengguna dibiarkan apa adanya.
-				if (this.routingPreset !== 'kustom') {
+				// Presets always follow the latest catalog; the user's custom configuration is left untouched.
+				if (this.routingPreset !== 'custom') {
 					this.moduleConfigs = buildRoutingPreset(this.routingPreset, this.availableModels);
-					// Cukup simpan sebagai cache lokal; perangkat lain juga membangun ulang preset dari katalog.
+					// Store as a local cache only; other devices rebuild the preset from the catalog too.
 					this.save({ skipCloud: true });
 				}
 			}
@@ -533,38 +542,38 @@ class AgentStore {
 	toggleAutoTrader() {
 		this.autoTraderEnabled = !this.autoTraderEnabled;
 		if (this.autoTraderEnabled) {
-			// Server (cron) langsung memulai discovery pertama pada tick berikutnya.
+			// The server (cron) starts the first discovery on the next tick.
 			this.discoveryPausedUntil = null;
 			this.nextDiscoveryAt = Date.now();
 			const blockReason = this.getAutoDiscoveryBlockReason();
 			this.save();
 			store.addToast(
 				'success',
-				'Agentic Auto-Trader AKTIF',
+				'Agentic Auto-Trader ON',
 				blockReason
-					? `Discovery otomatis menunggu: ${blockReason}`
-					: `Discovery otomatis dijadwalkan server (intensitas ${this.discoveryIntensityText}, tiap ${this.discoveryIntervalMinutes} menit). Mode aman Paper Trading — guardrails tetap aktif.`
+					? `Automatic discovery is waiting: ${blockReason}`
+					: `Automatic discovery is scheduled by the server (${this.discoveryIntensityText} intensity, every ${this.discoveryIntervalMinutes} minutes). Safe Paper Trading mode — guardrails remain active.`
 			);
 		} else {
 			this.nextDiscoveryAt = null;
 			this.save();
-			store.addToast('info', 'Agentic Auto-Trader NONAKTIF', 'Eksekusi & discovery otomatis dihentikan.');
+			store.addToast('info', 'Agentic Auto-Trader OFF', 'Automatic execution and discovery have stopped.');
 		}
 	}
 
-	applyPreset(preset: Exclude<RoutingPreset, 'kustom'>) {
+	applyPreset(preset: Exclude<RoutingPreset, 'custom'>) {
 		this.routingPreset = preset;
 		this.moduleConfigs = buildRoutingPreset(preset, this.availableModels);
 		this.save();
 		store.addToast(
 			'info',
-			`Preset model: ${preset.toUpperCase()}`,
-			`Seluruh 10 modul OpenRouter diperbarui dari katalog terkini (${this.availableModels.length} model).`
+			`Model preset: ${preset.toUpperCase()}`,
+			`All 10 OpenRouter modules were updated from the latest catalog (${this.availableModels.length} models).`
 		);
 	}
 
 	updateModuleModel(moduleId: AgentModuleId, patch: Partial<ModuleModelConfig>) {
-		this.routingPreset = 'kustom';
+		this.routingPreset = 'custom';
 		this.moduleConfigs[moduleId] = { ...this.moduleConfigs[moduleId], ...patch };
 		this.save();
 	}
@@ -572,18 +581,18 @@ class AgentStore {
 	addWhale(address: string, label: string) {
 		const clean = address.trim();
 		if (clean.length < 32) {
-			store.addToast('error', 'Alamat whale tidak valid', 'Masukkan alamat Solana base58 (32–44 karakter).');
+			store.addToast('error', 'Invalid whale address', 'Enter a base58 Solana address (32–44 characters).');
 			return false;
 		}
 		if (this.whales.some((w) => w.address === clean)) {
-			store.addToast('error', 'Wallet sudah ada di daftar pantau');
+			store.addToast('error', 'Wallet is already on the watchlist');
 			return false;
 		}
 		if (this.whales.length >= WHALE_SCRAPER_WALLET_LIMIT) {
 			store.addToast(
 				'error',
-				`Daftar Whale Scrapper sudah berisi ${WHALE_SCRAPER_WALLET_LIMIT} wallet top`,
-				'Hapus salah satu wallet sebelum menambahkan wallet manual baru.'
+				`The Whale Scrapper list already holds ${WHALE_SCRAPER_WALLET_LIMIT} top wallets`,
+				'Remove one wallet before adding a new manual wallet.'
 			);
 			return false;
 		}
@@ -601,7 +610,7 @@ class AgentStore {
 			...this.whales
 		];
 		this.save();
-		store.addToast('success', 'Wallet manual ditambahkan ke Whale Scrapper');
+		store.addToast('success', 'Manual wallet added to the Whale Scrapper');
 		return true;
 	}
 
@@ -623,7 +632,7 @@ class AgentStore {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
-					// Kirim 250 koin dengan market cap terbesar agar payload & prompt tetap ringkas.
+					// Send the 250 largest coins by market cap to keep the payload and prompt compact.
 					tokens: [...store.tokens]
 						.sort((a, b) => (b.marketCap || 0) - (a.marketCap || 0))
 						.slice(0, 250)
@@ -641,13 +650,13 @@ class AgentStore {
 				})
 			});
 			if (!res.ok) {
-				const err = await readApiError(res, 'Scan gagal. Coba lagi nanti.');
+				const err = await readApiError(res, 'Scan failed. Try again later.');
 				this.pauseDiscoveryForQuota(err.code);
 				store.addToast(
 					'error',
 					err.code === 'AI_RUN_LIMIT' || err.code === 'AI_COST_LIMIT'
-						? 'Kuota AI harian habis'
-						: 'Gagal memindai peluang pasar',
+						? 'Daily AI quota exhausted'
+						: 'Failed to scan market opportunities',
 					err.error
 				);
 				return null;
@@ -706,7 +715,7 @@ class AgentStore {
 
 					const run = await this.runDebate(candidate.symbol, {
 						source: 'daily-scan',
-						detail: `${options.auto ? 'Auto Discovery' : 'Daily Scanner'} skor ${candidate.score}/100 — ${candidate.catalyst}`
+						detail: `${options.auto ? 'Auto Discovery' : 'Daily Scanner'} score ${candidate.score}/100 — ${candidate.catalyst}`
 					});
 					if (!run) break;
 					debated += 1;
@@ -728,10 +737,10 @@ class AgentStore {
 				}
 			}
 
-			const summaryParts = [`${data.candidates.length} kandidat`];
-			if (debated > 0) summaryParts.push(`${debated} debat`);
-			if (executed > 0) summaryParts.push(`${executed} eksekusi`);
-			if (stoppedBySlot) summaryParts.push('slot posisi penuh');
+			const summaryParts = [`${data.candidates.length} candidates`];
+			if (debated > 0) summaryParts.push(`${debated} debates`);
+			if (executed > 0) summaryParts.push(`${executed} executions`);
+			if (stoppedBySlot) summaryParts.push('position slots full');
 			const summary = summaryParts.join(' · ');
 			const finishedAt = Date.now();
 			this.lastDiscoveryAt = finishedAt;
@@ -744,12 +753,12 @@ class AgentStore {
 			this.save();
 			store.addToast(
 				'success',
-				`${options.auto ? 'Discovery otomatis selesai' : 'Scan selesai'} (${data.candidates.length} peluang)`,
-				`${summary} • ${data.source === 'live' ? 'Dinilai via OpenRouter' : 'Mode simulasi lokal'}`
+				`${options.auto ? 'Automatic discovery finished' : 'Scan finished'} (${data.candidates.length} opportunities)`,
+				`${summary} • ${data.source === 'live' ? 'Scored via OpenRouter' : 'Local simulation mode'}`
 			);
 			return summary;
 		} catch {
-			store.addToast('error', 'Gagal memindai peluang pasar');
+			store.addToast('error', 'Failed to scan market opportunities');
 			return null;
 		} finally {
 			this.scanning = false;
@@ -760,7 +769,7 @@ class AgentStore {
 		const activeWhales = this.whales.filter((w) => w.active);
 		const whale = activeWhales[Math.floor(Math.random() * activeWhales.length)] ?? this.whales[0];
 		if (!whale) {
-			store.addToast('error', 'Belum ada whale di daftar pantau');
+			store.addToast('error', 'No whales on the watchlist yet');
 			return;
 		}
 		const pool = store.tokens.filter((t) => ['SOL', 'JUP', 'RAY', 'WIF', 'JTO'].includes(t.symbol));
@@ -796,7 +805,7 @@ class AgentStore {
 		if (options.announce) {
 			store.addToast(
 				'info',
-				`Sinyal Whale: ${sig.side === 'buy' ? 'Beli' : 'Jual'} ${sig.symbol}`,
+				`Whale signal: ${sig.side === 'buy' ? 'Buy' : 'Sell'} ${sig.symbol}`,
 				`${sig.walletLabel} · ${formatUsdc(sig.usdValue)} @ ${formatPrice(sig.entryPrice)}${sig.source === 'webhook' ? ' • Webhook' : ''}`
 			);
 		}
@@ -855,14 +864,14 @@ class AgentStore {
 				})
 			});
 			if (!res.ok) {
-				const err = await readApiError(res, 'Analisa sinyal whale gagal.');
+				const err = await readApiError(res, 'Whale signal analysis failed.');
 				this.pauseDiscoveryForQuota(err.code);
 				if (!options.silent) {
 					store.addToast(
 						'error',
 						err.code === 'AI_RUN_LIMIT' || err.code === 'AI_COST_LIMIT'
-							? 'Kuota AI harian habis'
-							: 'Gagal menganalisa sinyal whale',
+							? 'Daily AI quota exhausted'
+							: 'Failed to analyze the whale signal',
 						err.error
 					);
 				}
@@ -892,13 +901,13 @@ class AgentStore {
 			if (!options.silent) {
 				store.addToast(
 					'success',
-					`Analisa Whale Scrapper: ${sig.symbol}`,
+					`Whale Scrapper analysis: ${sig.symbol}`,
 					`${data.stance} • ${data.analysis.slice(0, 96)}${data.analysis.length > 96 ? '…' : ''}`
 				);
 			}
 			return true;
 		} catch {
-			if (!options.silent) store.addToast('error', 'Tidak dapat menghubungi endpoint analisa sinyal whale');
+			if (!options.silent) store.addToast('error', 'Could not reach the whale signal analysis endpoint');
 			return false;
 		} finally {
 			if (this.analyzingSignalId === signalId) this.analyzingSignalId = null;
@@ -906,7 +915,7 @@ class AgentStore {
 	}
 
 	async runDebateForWhale(sig: WhaleSignal) {
-		const sideLabel = sig.side === 'buy' ? 'beli' : 'jual';
+		const sideLabel = sig.side === 'buy' ? 'buy' : 'sell';
 		const run = await this.runDebate(sig.symbol, {
 			source: 'whale-signal',
 			detail: `${sig.walletLabel} (WR ${sig.walletWinRatePct}%) ${sideLabel} ${formatUsdc(sig.usdValue)}`,
@@ -947,7 +956,7 @@ class AgentStore {
 				this.save();
 			}
 		} catch {
-			// Status webhook opsional
+			// Webhook status is optional
 		}
 	}
 
@@ -962,8 +971,8 @@ class AgentStore {
 		if (options.manual) {
 			store.addToast(
 				'info',
-				'Whale Scrapper berjalan',
-				`Mencari & memperbarui posisi ${WHALE_SCRAPER_WALLET_LIMIT} wallet top...`
+				'Whale Scrapper running',
+				`Finding and refreshing the positions of the top ${WHALE_SCRAPER_WALLET_LIMIT} wallets...`
 			);
 		}
 		try {
@@ -984,14 +993,14 @@ class AgentStore {
 				})
 			});
 			if (!res.ok) {
-				const err = await readApiError(res, 'Whale Scrapper gagal dijalankan.');
+				const err = await readApiError(res, 'The Whale Scrapper failed to run.');
 				this.scraperState = {
 					...this.scraperState,
 					lastRunStatus: 'error',
 					lastRunError: err.error
 				};
 				this.save();
-				store.addToast('error', 'Whale Scrapper gagal dijalankan', err.error);
+				store.addToast('error', 'The Whale Scrapper failed to run', err.error);
 				return false;
 			}
 			const data = (await res.json()) as {
@@ -1008,7 +1017,7 @@ class AgentStore {
 				};
 			};
 			if (!Array.isArray(data.whales) || data.whales.length === 0) {
-				throw new Error('Daftar wallet hasil scrapper kosong.');
+				throw new Error('The scraper returned an empty wallet list.');
 			}
 			this.whales = data.whales;
 			const finishedAt = data.updatedAt || Date.now();
@@ -1030,19 +1039,19 @@ class AgentStore {
 			this.save();
 			store.addToast(
 				'success',
-				`Whale Scrapper: ${data.positionsUpdated} posisi wallet diupdate`,
-				`${data.source === 'live' ? 'Data live' : 'Mode simulasi'} • ${this.whales.length} wallet top${data.webhook?.registered ? ' • Webhook Helius aktif' : ''}${data.webhook?.error ? ` • Webhook: ${data.webhook.error}` : ''}`
+				`Whale Scrapper: ${data.positionsUpdated} wallet positions updated`,
+				`${data.source === 'live' ? 'Live data' : 'Simulation mode'} • top ${this.whales.length} wallets${data.webhook?.registered ? ' • Helius webhook active' : ''}${data.webhook?.error ? ` • Webhook: ${data.webhook.error}` : ''}`
 			);
 			return true;
 		} catch (error) {
-			const message = error instanceof Error ? error.message : 'Whale Scrapper gagal dijalankan.';
+			const message = error instanceof Error ? error.message : 'The Whale Scrapper failed to run.';
 			this.scraperState = {
 				...this.scraperState,
 				lastRunStatus: 'error',
 				lastRunError: message
 			};
 			this.save();
-			store.addToast('error', 'Whale Scrapper gagal dijalankan', message);
+			store.addToast('error', 'The Whale Scrapper failed to run', message);
 			return false;
 		} finally {
 			this.scraperRunning = false;
@@ -1062,14 +1071,14 @@ class AgentStore {
 			});
 			const data = (await res.json()) as WalletAnalysisReport & { error?: string };
 			if (!res.ok) {
-				store.addToast('error', 'Analisa wallet gagal', data.error ?? 'Periksa alamat Solana.');
+				store.addToast('error', 'Wallet analysis failed', data.error ?? 'Check the Solana address.');
 				return null;
 			}
 			this.walletReport = data;
-			store.addToast('success', 'Analisa wallet selesai', `${data.classification} · Skor risiko ${data.riskScore}`);
+			store.addToast('success', 'Wallet analysis complete', `${data.classification} · Risk score ${data.riskScore}`);
 			return data;
 		} catch {
-			store.addToast('error', 'Tidak dapat menghubungi endpoint analisa wallet');
+			store.addToast('error', 'Could not reach the wallet analysis endpoint');
 			return null;
 		} finally {
 			this.analyzingWallet = false;
@@ -1096,7 +1105,7 @@ class AgentStore {
 					executionMode: this.automation.executionMode,
 					trigger: trigger ?? {
 						source: 'manual',
-						detail: `Diskusi manual untuk ${token.symbol} / USDC`
+						detail: `Manual discussion for ${token.symbol} / USDC`
 					},
 					moduleConfigs: this.moduleConfigs,
 					guardrails: this.guardrails,
@@ -1106,13 +1115,13 @@ class AgentStore {
 				})
 			});
 			if (!res.ok) {
-				const err = await readApiError(res, 'Debat gagal dijalankan. Coba lagi nanti.');
+				const err = await readApiError(res, 'The debate failed to run. Try again later.');
 				this.pauseDiscoveryForQuota(err.code);
 				store.addToast(
 					'error',
 					err.code === 'AI_RUN_LIMIT' || err.code === 'AI_COST_LIMIT'
-						? 'Kuota AI harian habis'
-						: 'Gagal menjalankan diskusi multi-agen',
+						? 'Daily AI quota exhausted'
+						: 'Failed to run the multi-agent discussion',
 					err.error
 				);
 				return null;
@@ -1132,14 +1141,14 @@ class AgentStore {
 			} else {
 				store.addToast(
 					run.guardrails.passed ? 'info' : 'error',
-					`Debat ${token.symbol}: ${run.decision.action} (${run.decision.confidence}%)`,
-					run.guardrails.passed ? 'Siap dieksekusi di AI Trading Room' : run.guardrails.blockedReasons[0] ?? 'HOLD'
+					`Debate ${token.symbol}: ${run.decision.action} (${run.decision.confidence}%)`,
+					run.guardrails.passed ? 'Ready to execute in the AI Trading Room' : run.guardrails.blockedReasons[0] ?? 'HOLD'
 				);
 			}
 			this.save();
 			return this.debateRuns[0];
 		} catch {
-			store.addToast('error', 'Gagal menjalankan diskusi multi-agen');
+			store.addToast('error', 'Failed to run the multi-agent discussion');
 			return null;
 		} finally {
 			this.debating = false;
@@ -1162,7 +1171,7 @@ class AgentStore {
 		} else {
 			const qty = store.holdings[run.symbol]?.amount ?? 0;
 			if (qty <= 0) {
-				store.addToast('error', `Tidak ada posisi ${run.symbol} untuk dijual`);
+				store.addToast('error', `There is no ${run.symbol} position to sell`);
 				return false;
 			}
 			ok = store.executeMarketOrder(run.symbol, 'sell', qty, run.decision.slippagePct, 'fast');
@@ -1212,12 +1221,12 @@ class AgentStore {
 				})
 			});
 			if (!res.ok) {
-				const err = await readApiError(res, 'Review mingguan gagal dijalankan.');
+				const err = await readApiError(res, 'The weekly review failed to run.');
 				store.addToast(
 					'error',
 					err.code === 'AI_RUN_LIMIT' || err.code === 'AI_COST_LIMIT'
-						? 'Kuota AI harian habis'
-						: 'Gagal menjalankan introspeksi mingguan',
+						? 'Daily AI quota exhausted'
+						: 'Failed to run the weekly introspection',
 					err.error
 				);
 				return null;
@@ -1231,11 +1240,11 @@ class AgentStore {
 				this.approveWeeklyReview(report.reviewId);
 			} else {
 				this.save();
-				store.addToast('info', 'Review Mingguan siap ditinjau', `Usulan Playbook v${report.proposedPlaybookVersion}`);
+				store.addToast('info', 'Weekly review ready for review', `Proposed Playbook v${report.proposedPlaybookVersion}`);
 			}
 			return report;
 		} catch {
-			store.addToast('error', 'Gagal menjalankan introspeksi mingguan');
+			store.addToast('error', 'Failed to run the weekly introspection');
 			return null;
 		} finally {
 			this.reviewingWeekly = false;
@@ -1251,7 +1260,7 @@ class AgentStore {
 		const newPlaybook: PlaybookVersion = {
 			version: nextVer,
 			createdAt: Date.now(),
-			note: `Revisi otomatis dari introspeksi ${rev.periodLabel}`,
+			note: `Automatic revision from the ${rev.periodLabel} introspection`,
 			rules: mergedRules
 		};
 
@@ -1272,7 +1281,7 @@ class AgentStore {
 			r.reviewId === reviewId ? { ...r, status: 'approved' } : r
 		);
 		this.save();
-		store.addToast('success', `Playbook v${nextVer} diaktifkan`, 'Aturan baru akan dipakai semua modul AI.');
+		store.addToast('success', `Playbook v${nextVer} activated`, 'All AI modules will use the new rules.');
 	}
 
 	rejectWeeklyReview(reviewId: string) {
@@ -1286,7 +1295,7 @@ class AgentStore {
 		if (!this.playbooks.some((p) => p.version === version)) return;
 		this.activePlaybookVersion = version;
 		this.save();
-		store.addToast('info', `Rollback ke Playbook v${version}`, 'Aturan minggu tersebut kembali aktif.');
+		store.addToast('info', `Rolled back to Playbook v${version}`, 'That version of the rules is active again.');
 	}
 }
 

@@ -4,17 +4,17 @@ import { authenticateApprovedRequest, isPublicApiPath } from '#lib/server/auth.t
 import { startAutomationScheduler } from '#lib/server/automationScheduler.ts';
 
 /**
- * Dijalankan sekali saat server start: menyalakan scheduler internal (ala cron)
- * sehingga otomasi tetap berjalan tanpa ada browser yang membuka aplikasi.
+ * Runs once when the server starts: turns on the internal cron-like scheduler
+ * so automation keeps running without any browser having the app open.
  */
 export const init: ServerInit = () => {
 	startAutomationScheduler();
 };
 
 /**
- * Gerbang API: seluruh endpoint `/api/*` (kecuali `/api/health`, `/api/auth/*`,
- * `/api/webhooks/*`, dan `/api/cron/*`) mewajibkan ID token Firebase pengguna
- * yang sudah disetujui Admin Master.
+ * API gate: every `/api/*` endpoint (except `/api/health`, `/api/auth/*`,
+ * `/api/webhooks/*`, and `/api/cron/*`) requires a Firebase ID token from a user
+ * approved by the Master Admin.
  */
 export const handle: Handle = async ({ event, resolve }) => {
 	const pathname = event.url.pathname;

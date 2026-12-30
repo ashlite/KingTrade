@@ -16,10 +16,10 @@ export interface ChangelogRelease {
 }
 
 /**
- * Versi aplikasi diambil dari `package.json` agar badge di UI, build, dan
- * release tag Git selalu sinkron. Perubahan isi changelog dilakukan di
- * `src/lib/changelog.json`; gunakan `bun run release <patch|minor|major>`
- * untuk memindahkan entri `Unreleased` menjadi rilis berversi.
+ * The app version comes from `package.json` so the UI badge, the build and the
+ * Git release tag always stay in sync. Edit `src/lib/changelog.json` to change
+ * the changelog contents; run `bun run release <patch|minor|major>` to move the
+ * `Unreleased` entry into a versioned release.
  */
 export const APP_VERSION: string = pkg.version;
 
@@ -37,61 +37,61 @@ export const CHANGE_TYPE_META: Record<
 	{ label: string; badgeClass: string; dotClass: string }
 > = {
 	added: {
-		label: 'Ditambahkan',
+		label: 'Added',
 		badgeClass: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
 		dotClass: 'bg-emerald-400'
 	},
 	changed: {
-		label: 'Diubah',
+		label: 'Changed',
 		badgeClass: 'border-sky-500/30 bg-sky-500/10 text-sky-300',
 		dotClass: 'bg-sky-400'
 	},
 	deprecated: {
-		label: 'Usang',
+		label: 'Deprecated',
 		badgeClass: 'border-amber-500/30 bg-amber-500/10 text-amber-300',
 		dotClass: 'bg-amber-400'
 	},
 	removed: {
-		label: 'Dihapus',
+		label: 'Removed',
 		badgeClass: 'border-slate-500/30 bg-slate-500/10 text-slate-300',
 		dotClass: 'bg-slate-400'
 	},
 	fixed: {
-		label: 'Diperbaiki',
+		label: 'Fixed',
 		badgeClass: 'border-purple-500/30 bg-purple-500/10 text-purple-300',
 		dotClass: 'bg-purple-400'
 	},
 	security: {
-		label: 'Keamanan',
+		label: 'Security',
 		badgeClass: 'border-rose-500/30 bg-rose-500/10 text-rose-300',
 		dotClass: 'bg-rose-400'
 	}
 };
 
-const MONTHS_ID = [
-	'Januari',
-	'Februari',
-	'Maret',
+const MONTHS_EN = [
+	'January',
+	'February',
+	'March',
 	'April',
-	'Mei',
-	'Juni',
-	'Juli',
-	'Agustus',
+	'May',
+	'June',
+	'July',
+	'August',
 	'September',
-	'Oktober',
+	'October',
 	'November',
-	'Desember'
+	'December'
 ];
 
-/** Format tanggal rilis `YYYY-MM-DD` menjadi `22 Desember 2026` tanpa bergantung timezone. */
+/** Formats a release date `YYYY-MM-DD` as `22 December 2026` without depending on timezone. */
 export function formatReleaseDate(date: string | null): string {
-	if (!date) return 'Belum dirilis';
+	if (!date) return 'Not released yet';
 	const [year, month, day] = date.split('-').map(Number);
 	if (!year || !month || !day || month < 1 || month > 12) return date;
-	return `${day} ${MONTHS_ID[month - 1]} ${year}`;
+	return `${day} ${MONTHS_EN[month - 1]} ${year}`;
 }
 
-/** Daftar rilis yang ditampilkan di aplikasi (entri tanpa perubahan disembunyikan). */
+/** Releases shown in the app (entries without changes are hidden). */
 export const CHANGELOG: ChangelogRelease[] = changelogData.entries
 	.map((entry) => ({
 		version: entry.version,
