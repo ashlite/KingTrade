@@ -4,7 +4,32 @@
 			"version": "Unreleased",
 			"date": null,
 			"title": "",
-			"changes": []
+			"changes": [
+				{
+					"type": "added",
+					"text": "Shared paper-trading engine (src/lib/trading/engine.ts) used by both the browser and the server: market and limit orders, one open position per token keyed by mint, partial and full closes, deposits and withdrawals up to 10,000 USDC, ratings for closed positions, notes, team-watch flags, equity snapshots, retention caps and derived transaction and loss-streak selectors."
+				},
+				{
+					"type": "added",
+					"text": "Portfolio metrics and an equity/performance series builder with cash-movement markers (src/lib/trading/metrics.ts), plus Bun unit tests (bun test) covering the engine, migration, metrics and state size at maximum retention."
+				},
+				{
+					"type": "added",
+					"text": "Schema v1 to v2 trading state migration (src/lib/trading/migrate.ts): resolves symbols to mint addresses, folds the stored trades into position fills, keeps balances and favorites, records the 10,000 USDC initial deposit and backs up the v1 document before the first push. It runs in the browser and on the server and is idempotent."
+				},
+				{
+					"type": "changed",
+					"text": "The terminal is keyed by mint address: token selection, the watchlist, positions, open orders and candle requests use the mint, so two tokens sharing a symbol can be held, shown and closed independently. The token catalog now keeps one record per mint."
+				},
+				{
+					"type": "changed",
+					"text": "Market orders, limit orders, cancellation and equity sampling now go through the shared engine in the browser store and the server cron. The duplicated server maths and demo balance seeding were removed, and the weekly retrospective reads position fills instead of a stored trade list."
+				},
+				{
+					"type": "changed",
+					"text": "AI debates executed by the Bull/Bear/Chair flow record a compact decision with the Bull and Bear contributions on the position and store the position id on the run; limit orders placed after a pending debate carry that decision. Manual trades accept an optional trade note and link to a pending debate from the last 24 hours."
+				}
+			]
 		},
 		{
 			"version": "1.7.0",

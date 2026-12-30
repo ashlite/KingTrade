@@ -27,7 +27,8 @@ interface CloudSyncOptions {
 	/** User UID to keep local cache metadata separate between accounts in the same browser. */
 	namespace?: string;
 	getPayload: () => Record<string, unknown>;
-	applyPayload: (data: Record<string, unknown>) => void;
+	/** Return true when applying the remote payload changed the schema and should be pushed back. */
+	applyPayload: (data: Record<string, unknown>) => boolean | void;
 }
 
 interface RemoteStateResponse {
@@ -240,12 +241,14 @@ export class CloudStateSync {
 		}
 	}
 
-	private applyRemote(data: Record<string, unknown>, updatedAt: number): void {
+	private applyRemote(data: Record<string, unknown>, updatedAt: number): boolean {
 		const info = cloudSyncInfo[this.options.section];
 		this.applying = true;
+		let migrated = false;
 		try {
-			this.options.applyPayload(data);
-			this.setMeta({ updatedAt, dirty: false });
+			migrated = this.options.applyPayload(data) === true;
+			// A migrated payload is marked dirty so the upgraded state is pushed back to the cloud.
+			this.setMeta({ updatedAt, dirty: migrated });
 			info.lastSyncedAt = updatedAt;
 			info.status = 'synced';
 			info.error = null;
@@ -255,6 +258,7 @@ export class CloudStateSync {
 		} finally {
 			this.applying = false;
 		}
+		return migrated;
 	}
 
 	private async pushNow(force = false): Promise<void> {
@@ -336,7 +340,8 @@ export class CloudStateSync {
 			}
 			const remoteStamp = Number(remote.updatedAt) || 0;
 			if (remoteStamp > latest.updatedAt || (force && remoteStamp !== latest.updatedAt)) {
-				this.applyRemote(remote.data, remoteStamp || Date.now());
+				const migrated = this.applyRemote(remote.data, remoteStamp || Date.now());
+				if (migrated) await this.pushNow(true);
 			}
 		} catch {
 			// Transient network issue during polling: keep the local state.

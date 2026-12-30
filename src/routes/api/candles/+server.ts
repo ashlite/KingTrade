@@ -23,15 +23,19 @@ const cache = new Map<string, CandleCacheEntry>();
 const CACHE_TTL_MS = 25_000;
 
 export const GET: RequestHandler = async ({ url, fetch }) => {
-	const symbol = (url.searchParams.get('symbol') || 'SOL').toUpperCase();
+	const mint = (url.searchParams.get('mint') || '').trim();
+	const symbol = (url.searchParams.get('symbol') || 'SOL').trim().toUpperCase();
 	const rawTf = (url.searchParams.get('tf') || '15m') as Timeframe;
 	const tf: Timeframe = rawTf in BINANCE_INTERVALS ? rawTf : '15m';
 	const refPrice = Number(url.searchParams.get('price') || 0);
 
 	// Only legacy tokens have a direct Binance pair; other tokens use simulated candles
 	// anchored to the live price from the terminal (never borrowing SOL candles).
-	const legacyToken = INITIAL_TOKENS.find((t) => t.symbol === symbol);
-	const cacheKey = `${symbol}:${tf}`;
+	const legacyToken = mint
+		? INITIAL_TOKENS.find((t) => t.mint === mint)
+		: INITIAL_TOKENS.find((t) => t.symbol === symbol);
+	const identity = mint || legacyToken?.mint || symbol;
+	const cacheKey = `${identity}:${tf}`;
 	const now = Date.now();
 	const targetPrice =
 		refPrice > 0 && Number.isFinite(refPrice) ? refPrice : (legacyToken?.price ?? 1);
@@ -84,8 +88,8 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
 	}
 
 	let symbolSeed = 0;
-	for (let index = 0; index < symbol.length; index++) {
-		symbolSeed = (symbolSeed * 31 + symbol.charCodeAt(index)) % 1_000_000;
+	for (let index = 0; index < identity.length; index++) {
+		symbolSeed = (symbolSeed * 31 + identity.charCodeAt(index)) % 1_000_000;
 	}
 	const candles = generateCandles(targetPrice, tf, 160, symbolSeed + tf.length * 17 + 1);
 	const entry: CandleCacheEntry = {

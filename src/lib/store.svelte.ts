@@ -1,9 +1,6 @@
 import { INITIAL_TOKENS } from './tokens';
 import {
 	normalizeTokenCategory,
-	type ExecutedTrade,
-	type Holding,
-	type OpenOrder,
 	type OrderSide,
 	type PriceFeedStatus,
 	type PriorityTier,
@@ -12,48 +9,107 @@ import {
 	type ToastMessage,
 	type WalletState
 } from './types';
-import { formatPrice, formatQty, formatUsdc, generateFakeTxSignature, shortenAddress } from './market';
+import { formatPrice, formatQty, formatUsdc, shortenAddress } from './market';
 import { apiFetch } from './api.ts';
 import { CloudStateSync } from './cloudState.svelte.ts';
 import { authStore } from './auth.svelte.ts';
+import {
+	DEFAULT_SOL_MINT,
+	DEFAULT_SOL_PRICE,
+	PRIORITY_FEE_SOL,
+	SWAP_FEE_RATE as ENGINE_SWAP_FEE_RATE,
+	availableTokenAmount,
+	cancelLimitOrder,
+	createFreshTradingState,
+	deposit as engineDeposit,
+	derivedTrades,
+	executeMarketOrder as engineExecuteMarketOrder,
+	findOpenPositionByMint,
+	placeLimitOrder as enginePlaceLimitOrder,
+	ratePosition as engineRatePosition,
+	recordEquityPoint,
+	resetAccount as engineResetAccount,
+	setPositionNote as engineSetPositionNote,
+	setTeamWatch as engineSetTeamWatch,
+	withdraw as engineWithdraw
+} from './trading/engine.ts';
+import { computePortfolioMetrics } from './trading/metrics.ts';
+import {
+	isLegacyTradingState,
+	isTradingStateV2,
+	migrateTradingState,
+	normalizeTradingStateV2
+} from './trading/migrate.ts';
+import type {
+	CashMovement,
+	DerivedTrade,
+	EquityPoint,
+	OpenOrder,
+	OrderEvent,
+	Position,
+	PositionDecision,
+	TradingError,
+	TradingErrorCode,
+	TradingStateV2
+} from './trading/types.ts';
 
 const STORAGE_KEY = 'king-trade-solana-v1';
+const BACKUP_STORAGE_KEY = 'king-trade-solana-v1-backup';
 const VALID_TIMEFRAMES: Timeframe[] = ['1m', '5m', '15m', '1h', '4h', '1d'];
 
-interface PersistedState {
-	usdcBalance: number;
-	holdings: Record<string, Holding>;
-	openOrders: OpenOrder[];
-	trades: ExecutedTrade[];
-	favorites: string[];
-	selectedSymbol: string;
-	timeframe: Timeframe;
-}
-
-const DEFAULT_USDC = 10_000;
-const DEFAULT_HOLDINGS: Record<string, Holding> = {
-	SOL: { symbol: 'SOL', amount: 12.5, avgEntry: 176.4 },
-	JUP: { symbol: 'JUP', amount: 850, avgEntry: 0.89 }
-};
+const INITIAL_STATE = createFreshTradingState({ now: Date.now() });
 
 export const PRIORITY_FEES: Record<PriorityTier, { label: string; solFee: number; desc: string }> = {
-	normal: { label: 'Normal', solFee: 0.00005, desc: '~0.4s confirmation' },
-	fast: { label: 'Fast', solFee: 0.0005, desc: 'High priority' },
-	turbo: { label: 'Turbo', solFee: 0.0025, desc: 'Jito MEV execution' }
+	normal: { label: 'Normal', solFee: PRIORITY_FEE_SOL.normal, desc: '~0.4s confirmation' },
+	fast: { label: 'Fast', solFee: PRIORITY_FEE_SOL.fast, desc: 'High priority' },
+	turbo: { label: 'Turbo', solFee: PRIORITY_FEE_SOL.turbo, desc: 'Jito MEV execution' }
 };
 
-export const SWAP_FEE_RATE = 0.001; // 0.10% platform/router fee
+export const SWAP_FEE_RATE = ENGINE_SWAP_FEE_RATE;
+
+export type StoreActionResult =
+	| { ok: true; positionId?: string; orderId?: string; fillId?: string; closed?: boolean }
+	| TradingError;
+
+export type PositionView = Position & {
+	/** Alias of remainingAmount kept for the existing terminal components. */
+	amount: number;
+	token?: SolanaToken;
+	currentPrice: number;
+	valueUsdc: number;
+	unrealizedPnl: number;
+	unrealizedPnlPct: number;
+};
+
+const ERROR_TITLES: Record<TradingErrorCode, string> = {
+	INVALID_AMOUNT: 'Invalid amount',
+	INVALID_PRICE: 'Invalid price',
+	INVALID_ORDER: 'Invalid order',
+	INVALID_RATING: 'Invalid rating',
+	INVALID_COMMENT: 'Comment required',
+	INVALID_CASH_AMOUNT: 'Invalid amount',
+	CASH_LIMIT_EXCEEDED: 'Cash limit exceeded',
+	INSUFFICIENT_USDC: 'Insufficient USDC balance',
+	INSUFFICIENT_TOKEN: 'Insufficient token balance',
+	POSITION_NOT_FOUND: 'No open position',
+	POSITION_NOT_OPEN: 'Position is not open',
+	POSITION_NOT_CLOSED: 'Rating unavailable',
+	ORDER_NOT_FOUND: 'Order not found',
+	ORDER_NOT_FILLABLE: 'Order cannot be filled'
+};
 
 class TradingStore {
-	tokens = $state<SolanaToken[]>(INITIAL_TOKENS.map((t) => ({ ...t })));
-	selectedSymbol = $state<string>('SOL');
-	timeframe = $state<Timeframe>('15m');
-	favorites = $state<string[]>(['SOL', 'JUP', 'WIF', 'BONK']);
+	tokens = $state<SolanaToken[]>(INITIAL_TOKENS.map((token) => ({ ...token })));
+	selectedMint = $state<string>(INITIAL_STATE.selectedMint);
+	timeframe = $state<Timeframe>(INITIAL_STATE.timeframe);
+	favorites = $state<string[]>([...INITIAL_STATE.favorites]);
 
-	usdcBalance = $state<number>(DEFAULT_USDC);
-	holdings = $state<Record<string, Holding>>({ ...DEFAULT_HOLDINGS });
+	usdcBalance = $state<number>(INITIAL_STATE.usdcBalance);
+	positionRecords = $state<Position[]>([]);
 	openOrders = $state<OpenOrder[]>([]);
-	trades = $state<ExecutedTrade[]>([]);
+	cashMoves = $state<CashMovement[]>([...INITIAL_STATE.cashMoves]);
+	orderEvents = $state<OrderEvent[]>([]);
+	equityHistory = $state<EquityPoint[]>([]);
 
 	wallet = $state<WalletState>({
 		connected: false,
@@ -74,56 +130,45 @@ class TradingStore {
 	private hydrated = false;
 	private marketsSyncing = false;
 	private cloudSync: CloudStateSync | null = null;
+	private bootstrapPromise: Promise<void> | null = null;
+	private pendingLegacyRaw: Record<string, unknown> | null = null;
 	private uid = 'local';
 
-	tokenBySymbol = $derived(new Map(this.tokens.map((token) => [token.symbol, token])));
+	tokenByMint = $derived(new Map(this.tokens.map((token) => [token.mint, token])));
+	priceByMint = $derived(new Map(this.tokens.map((token) => [token.mint, token.price])));
+	selectedToken = $derived(this.tokenByMint.get(this.selectedMint) ?? this.tokens[0]);
+	solPrice = $derived(this.tokenByMint.get(DEFAULT_SOL_MINT)?.price ?? DEFAULT_SOL_PRICE);
 
-	selectedToken = $derived(
-		this.tokenBySymbol.get(this.selectedSymbol) ?? this.tokens[0]
-	);
+	metrics = $derived(computePortfolioMetrics(this.currentState(), this.priceByMint));
+	lockedUsdc = $derived(this.metrics.lockedUsdc);
+	totalEquityUsdc = $derived(this.metrics.totalEquityUsdc);
+	totalUnrealizedPnl = $derived(this.metrics.unrealizedPnl);
+	totalRealizedPnl = $derived(this.metrics.realizedPnl);
 
-	solPrice = $derived(this.tokenBySymbol.get('SOL')?.price ?? 184.62);
+	positions = $derived.by(() => {
+		const rows: PositionView[] = [];
+		for (const position of this.positionRecords) {
+			if (position.status !== 'open' || position.remainingAmount <= 1e-8) continue;
+			const token = this.tokenByMint.get(position.mint);
+			const currentPrice = token?.price ?? position.avgEntry;
+			const valueUsdc = position.remainingAmount * currentPrice;
+			const unrealizedPnl = valueUsdc - position.costBasis;
+			const unrealizedPnlPct =
+				position.costBasis > 0 ? (unrealizedPnl / position.costBasis) * 100 : 0;
+			rows.push({
+				...position,
+				amount: position.remainingAmount,
+				token,
+				currentPrice,
+				valueUsdc,
+				unrealizedPnl,
+				unrealizedPnlPct
+			});
+		}
+		return rows.sort((a, b) => b.valueUsdc - a.valueUsdc);
+	});
 
-	positions = $derived(
-		Object.values(this.holdings)
-			.filter((h) => h.amount > 1e-8)
-			.map((h) => {
-				const token = this.tokenBySymbol.get(h.symbol);
-				const currentPrice = token?.price ?? h.avgEntry;
-				const valueUsdc = h.amount * currentPrice;
-				const costBasis = h.amount * h.avgEntry;
-				const unrealizedPnl = valueUsdc - costBasis;
-				const unrealizedPnlPct = costBasis > 0 ? (unrealizedPnl / costBasis) * 100 : 0;
-				return {
-					...h,
-					token,
-					currentPrice,
-					valueUsdc,
-					costBasis,
-					unrealizedPnl,
-					unrealizedPnlPct
-				};
-			})
-			.sort((a, b) => b.valueUsdc - a.valueUsdc)
-	);
-
-	lockedUsdc = $derived(
-		this.openOrders.filter((o) => o.side === 'buy').reduce((sum, o) => sum + o.usdcValue, 0)
-	);
-
-	totalEquityUsdc = $derived(
-		this.usdcBalance +
-			this.lockedUsdc +
-			this.positions.reduce((sum, p) => sum + p.valueUsdc, 0)
-	);
-
-	totalUnrealizedPnl = $derived(
-		this.positions.reduce((sum, p) => sum + p.unrealizedPnl, 0)
-	);
-
-	totalRealizedPnl = $derived(
-		this.trades.reduce((sum, t) => sum + (t.realizedPnl ?? 0), 0)
-	);
+	trades = $derived<DerivedTrade[]>(derivedTrades({ positions: this.positionRecords }));
 
 	init() {
 		if (typeof window === 'undefined') return;
@@ -133,20 +178,44 @@ class TradingStore {
 		}
 		this.hydrated = true;
 		this.uid = authStore.user?.uid ?? 'local';
-		this.loadFromStorage();
-		this.cloudSync = new CloudStateSync({
-			section: 'trading',
-			namespace: this.uid,
-			getPayload: () => this.serializeState() as unknown as Record<string, unknown>,
-			applyPayload: (data) => this.applyRemoteState(data)
-		});
-		this.cloudSync.init();
-		this.syncPricesFromApi();
 		this.startLoops();
+		this.bootstrapPromise = this.bootstrap();
 	}
 
 	private storageKey(): string {
 		return `${STORAGE_KEY}:${this.uid}`;
+	}
+
+	private backupStorageKey(): string {
+		return `${BACKUP_STORAGE_KEY}:${this.uid}`;
+	}
+
+	/** Current engine state built from the reactive store fields. */
+	currentState(): TradingStateV2 {
+		return {
+			schemaVersion: 2,
+			usdcBalance: this.usdcBalance,
+			positions: this.positionRecords,
+			openOrders: this.openOrders,
+			cashMoves: this.cashMoves,
+			orderEvents: this.orderEvents,
+			equityHistory: this.equityHistory,
+			favorites: this.favorites,
+			selectedMint: this.selectedMint,
+			timeframe: this.timeframe
+		};
+	}
+
+	private applyTradingState(state: TradingStateV2): void {
+		this.usdcBalance = state.usdcBalance;
+		this.positionRecords = state.positions;
+		this.openOrders = state.openOrders;
+		this.cashMoves = state.cashMoves;
+		this.orderEvents = state.orderEvents;
+		this.equityHistory = state.equityHistory;
+		this.favorites = state.favorites;
+		this.selectedMint = state.selectedMint;
+		this.timeframe = state.timeframe;
 	}
 
 	destroy() {
@@ -159,52 +228,54 @@ class TradingStore {
 	/** Forces a trading state sync with the cloud (used by the manual sync button). */
 	async syncCloudNow(): Promise<void> {
 		if (!this.hydrated && typeof window !== 'undefined') this.init();
+		await this.bootstrapPromise;
 		await this.cloudSync?.whenReady();
 		await this.cloudSync?.flush();
 	}
 
-	private serializeState(): PersistedState {
-		return {
-			usdcBalance: this.usdcBalance,
-			holdings: this.holdings,
-			openOrders: this.openOrders,
-			trades: this.trades.slice(0, 100),
-			favorites: this.favorites,
-			selectedSymbol: this.selectedSymbol,
-			timeframe: this.timeframe
-		};
+	private async bootstrap(): Promise<void> {
+		const raw = this.readLocalRaw();
+		if (raw) {
+			if (isTradingStateV2(raw)) {
+				this.applyTradingState(normalizeTradingStateV2(raw));
+			} else {
+				if (isLegacyTradingState(raw)) this.backupLegacyState(raw);
+				this.pendingLegacyRaw = raw;
+			}
+		}
+
+		// Wait for the token catalog before migrating legacy symbols to mints so favorites resolve.
+		await this.syncPricesFromApi();
+
+		if (this.pendingLegacyRaw) {
+			const legacy = this.pendingLegacyRaw;
+			this.pendingLegacyRaw = null;
+			const { state } = migrateTradingState(legacy, {
+				tokens: this.tokens,
+				now: Date.now()
+			});
+			this.applyTradingState(state);
+			this.sampleEquityPoint(false);
+			this.saveToStorage({ skipCloud: true });
+		} else {
+			const added = this.sampleEquityPoint(false);
+			if (added) this.saveToStorage({ skipCloud: true });
+		}
+
+		this.cloudSync = new CloudStateSync({
+			section: 'trading',
+			namespace: this.uid,
+			getPayload: () => this.serializeState() as unknown as Record<string, unknown>,
+			applyPayload: (data) => this.applyRemoteState(data)
+		});
+		this.cloudSync.init();
 	}
 
-	private applyPersistedData(parsed: Partial<PersistedState>): void {
-		if (typeof parsed.usdcBalance === 'number' && Number.isFinite(parsed.usdcBalance)) {
-			this.usdcBalance = parsed.usdcBalance;
-		}
-		if (parsed.holdings && typeof parsed.holdings === 'object' && !Array.isArray(parsed.holdings)) {
-			this.holdings = parsed.holdings;
-		}
-		if (Array.isArray(parsed.openOrders)) {
-			this.openOrders = parsed.openOrders;
-		}
-		if (Array.isArray(parsed.trades)) {
-			this.trades = parsed.trades;
-		}
-		if (Array.isArray(parsed.favorites)) {
-			this.favorites = parsed.favorites.filter((item): item is string => typeof item === 'string');
-		}
-		if (typeof parsed.selectedSymbol === 'string' && parsed.selectedSymbol.trim()) {
-			this.selectedSymbol = parsed.selectedSymbol;
-		}
-		if (parsed.timeframe && VALID_TIMEFRAMES.includes(parsed.timeframe)) {
-			this.timeframe = parsed.timeframe;
-		}
+	private serializeState(): TradingStateV2 {
+		return this.currentState();
 	}
 
-	private applyRemoteState(data: Record<string, unknown>): void {
-		this.applyPersistedData(data as Partial<PersistedState>);
-		this.saveToStorage({ skipCloud: true });
-	}
-
-	private loadFromStorage() {
+	private readLocalRaw(): Record<string, unknown> | null {
 		try {
 			const key = this.storageKey();
 			let raw = localStorage.getItem(key);
@@ -217,12 +288,55 @@ class TradingStore {
 					localStorage.removeItem(STORAGE_KEY);
 				}
 			}
-			if (!raw) return;
-			const parsed = JSON.parse(raw) as Partial<PersistedState>;
-			this.applyPersistedData(parsed);
+			if (!raw) return null;
+			const parsed = JSON.parse(raw) as unknown;
+			if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+			return parsed as Record<string, unknown>;
 		} catch {
 			// Ignore corrupt localStorage
+			return null;
 		}
+	}
+
+	/** Keeps a copy of the v1 document before the first push of the migrated state. */
+	private backupLegacyState(raw: Record<string, unknown>): void {
+		if (typeof window === 'undefined') return;
+		try {
+			const key = this.backupStorageKey();
+			if (!localStorage.getItem(key)) {
+				localStorage.setItem(key, JSON.stringify(raw));
+			}
+		} catch {
+			// Ignore quota errors
+		}
+	}
+
+	/** Applies a cloud payload; returns true when a legacy payload was migrated and should be pushed back. */
+	private applyRemoteState(data: Record<string, unknown>): boolean {
+		if (isTradingStateV2(data)) {
+			this.applyTradingState(normalizeTradingStateV2(data));
+			this.sampleEquityPoint(false);
+			this.saveToStorage({ skipCloud: true });
+			return false;
+		}
+		this.backupLegacyState(data);
+		const migrated = migrateTradingState(data, {
+			tokens: this.tokens,
+			now: Date.now()
+		});
+		this.applyTradingState(migrated.state);
+		this.sampleEquityPoint(false);
+		this.saveToStorage({ skipCloud: true });
+		return true;
+	}
+
+	private sampleEquityPoint(force: boolean): boolean {
+		const result = recordEquityPoint(this.currentState(), this.priceByMint, Date.now(), {
+			force
+		});
+		if (!result.added) return false;
+		this.applyTradingState(result.state);
+		return true;
 	}
 
 	private saveToStorage(options: { skipCloud?: boolean } = {}) {
@@ -241,7 +355,7 @@ class TradingStore {
 		}, 2000);
 
 		this.syncTimer = setInterval(() => {
-			this.syncPricesFromApi();
+			void this.syncPricesFromApi();
 		}, 60_000);
 	}
 
@@ -261,9 +375,9 @@ class TradingStore {
 				throw new Error('Empty market list');
 			}
 
-			const previousBySymbol = new Map(this.tokens.map((token) => [token.symbol, token]));
+			const previousByMint = new Map(this.tokens.map((token) => [token.mint, token]));
 			const nextTokens: SolanaToken[] = data.tokens.map((token) => {
-				const previous = previousBySymbol.get(token.symbol);
+				const previous = previousByMint.get(token.mint);
 				const prevPrice = previous?.price ?? token.prevPrice ?? token.price;
 				return {
 					...token,
@@ -275,14 +389,20 @@ class TradingStore {
 			});
 
 			this.tokens = nextTokens;
-			if (!nextTokens.some((token) => token.symbol === this.selectedSymbol)) {
-				this.selectedSymbol =
-					nextTokens.find((token) => token.symbol === 'SOL')?.symbol ?? nextTokens[0].symbol;
-				this.saveToStorage();
+			const legacyPending = this.pendingLegacyRaw !== null;
+			let selectedChanged = false;
+			if (!nextTokens.some((token) => token.mint === this.selectedMint)) {
+				this.selectedMint =
+					nextTokens.find((token) => token.mint === DEFAULT_SOL_MINT)?.mint ?? nextTokens[0].mint;
+				selectedChanged = true;
 			}
 			this.feedStatus = data.source === 'live' ? 'live' : 'simulated';
 			this.lastSyncAt = data.fetchedAt ?? data.timestamp ?? Date.now();
 			// Paper limit orders are executed by the server scheduler/cron (no browser); CloudStateSync pulls the results.
+			if (!legacyPending) {
+				const added = this.sampleEquityPoint(false);
+				if (selectedChanged || added) this.saveToStorage();
+			}
 		} catch {
 			this.feedStatus = 'simulated';
 		} finally {
@@ -295,14 +415,16 @@ class TradingStore {
 
 		// Only relevant tokens (selected, held, in open orders, and the top 40 by market cap)
 		// are ticked so a list of thousands of tokens stays lightweight.
-		const tracked = new Set<string>([this.selectedSymbol]);
-		for (const holding of Object.values(this.holdings)) tracked.add(holding.symbol);
-		for (const order of this.openOrders) tracked.add(order.symbol);
+		const tracked = new Set<string>([this.selectedMint]);
+		for (const position of this.positionRecords) {
+			if (position.status === 'open') tracked.add(position.mint);
+		}
+		for (const order of this.openOrders) tracked.add(order.mint);
 		const topCount = Math.min(40, this.tokens.length);
-		for (let index = 0; index < topCount; index++) tracked.add(this.tokens[index].symbol);
+		for (let index = 0; index < topCount; index++) tracked.add(this.tokens[index].mint);
 
 		for (const token of this.tokens) {
-			if (!tracked.has(token.symbol)) continue;
+			if (!tracked.has(token.mint)) continue;
 			const vol = token.category === 'Meme' ? 0.0028 : token.category === 'L1' ? 0.0014 : 0.002;
 			const delta = (Math.random() - 0.495) * vol;
 			const nextPrice = Math.max(token.price * 0.001, token.price * (1 + delta));
@@ -314,34 +436,25 @@ class TradingStore {
 		}
 	}
 
-	private recordTrade(entry: Omit<ExecutedTrade, 'id' | 'timestamp' | 'txSignature'>) {
-		const trade: ExecutedTrade = {
-			...entry,
-			id: `tr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-			timestamp: Date.now(),
-			txSignature: generateFakeTxSignature()
-		};
-		this.trades = [trade, ...this.trades].slice(0, 100);
-	}
-
-	selectToken(symbol: string) {
-		if (this.tokens.some((t) => t.symbol === symbol)) {
-			this.selectedSymbol = symbol;
+	selectMint(mint: string) {
+		if (this.tokens.some((token) => token.mint === mint)) {
+			this.selectedMint = mint;
 			this.limitPriceInput = null;
 			this.saveToStorage();
 		}
 	}
 
 	setTimeframe(tf: Timeframe) {
+		if (!VALID_TIMEFRAMES.includes(tf)) return;
 		this.timeframe = tf;
 		this.saveToStorage();
 	}
 
-	toggleFavorite(symbol: string) {
-		if (this.favorites.includes(symbol)) {
-			this.favorites = this.favorites.filter((s) => s !== symbol);
+	toggleFavorite(mint: string) {
+		if (this.favorites.includes(mint)) {
+			this.favorites = this.favorites.filter((item) => item !== mint);
 		} else {
-			this.favorites = [...this.favorites, symbol];
+			this.favorites = [...this.favorites, mint];
 		}
 		this.saveToStorage();
 	}
@@ -350,240 +463,285 @@ class TradingStore {
 		this.limitPriceInput = String(price);
 	}
 
+	/** Resolves a token for legacy symbol-based features, preferring legacy/selected/held tokens. */
+	tokenForSymbol(symbol: string): SolanaToken | undefined {
+		const target = String(symbol ?? '').trim().toUpperCase();
+		const matches = this.tokens.filter((token) => token.symbol.toUpperCase() === target);
+		if (matches.length === 0) return undefined;
+		if (matches.length === 1) return matches[0];
+		const selected = matches.find((token) => token.mint === this.selectedMint);
+		if (selected) return selected;
+		for (const position of this.positionRecords) {
+			if (position.status !== 'open') continue;
+			const held = matches.find((token) => token.mint === position.mint);
+			if (held) return held;
+		}
+		const legacy = matches.find((token) => token.coingeckoId || token.binanceSymbol);
+		return legacy ?? matches[0];
+	}
+
+	openPositionForMint(mint: string): Position | undefined {
+		return findOpenPositionByMint({ positions: this.positionRecords }, mint);
+	}
+
+	availableAmount(mint: string): number {
+		return availableTokenAmount(this.currentState(), mint);
+	}
+
+	private fail(code: TradingErrorCode, title?: string, detail?: string, symbol?: string): TradingError {
+		const message = detail ?? 'The action could not be completed.';
+		let toastTitle = title ?? ERROR_TITLES[code];
+		if (!title && code === 'INSUFFICIENT_TOKEN' && symbol) {
+			toastTitle = `Insufficient ${symbol} balance`;
+		}
+		this.addToast('error', toastTitle, message);
+		return { ok: false, code, message };
+	}
+
+	private failFromEngine(error: TradingError, symbol?: string): TradingError {
+		if (error.code === 'INSUFFICIENT_TOKEN' && symbol) {
+			const available = error.message;
+			return this.fail(error.code, `Insufficient ${symbol} balance`, available, symbol);
+		}
+		return this.fail(error.code, undefined, error.message, symbol);
+	}
+
 	executeMarketOrder(
-		symbol: string,
+		mint: string,
 		side: OrderSide,
 		inputAmount: number,
 		slippagePct: number,
-		priority: PriorityTier
-	): boolean {
-		const token = this.tokens.find((t) => t.symbol === symbol);
-		if (!token || !Number.isFinite(inputAmount) || inputAmount <= 0) {
-			this.addToast('error', 'Invalid amount', 'Enter an order value greater than 0.');
-			return false;
+		priority: PriorityTier,
+		options: {
+			note?: string;
+			decision?: PositionDecision;
+			decisionId?: string;
+			actor?: 'user' | 'agent' | 'system';
+			now?: number;
+		} = {}
+	): StoreActionResult {
+		const token = this.tokenByMint.get(mint);
+		if (!token) {
+			return this.fail('INVALID_ORDER', 'Token not found', 'The selected token is not in the market catalog.');
 		}
-
-		// Tiny realistic slippage impact simulation
-		const slippageFactor = (Math.min(slippagePct, 5) * 0.12) / 100;
-		const execPrice = side === 'buy' ? token.price * (1 + slippageFactor) : token.price * (1 - slippageFactor);
-		const priorityFeeUsdc = PRIORITY_FEES[priority].solFee * this.solPrice;
-
+		const now = options.now ?? Date.now();
+		const note = options.note?.trim() || undefined;
+		const decision: PositionDecision = options.decision ?? {
+			kind: 'user',
+			...(note ? { note } : {}),
+			...(options.decisionId ? { decisionId: options.decisionId } : {}),
+			capturedAt: now
+		};
+		const result = engineExecuteMarketOrder(this.currentState(), {
+			mint,
+			symbol: token.symbol,
+			side,
+			inputAmount,
+			price: token.price,
+			slippagePct,
+			priority,
+			solPrice: this.solPrice,
+			decision,
+			actor: options.actor ?? 'user',
+			prices: this.priceByMint,
+			now
+		});
+		if (!result.ok) {
+			return this.failFromEngine(result, token.symbol);
+		}
+		this.applyTradingState(result.state);
+		this.saveToStorage();
 		if (side === 'buy') {
-			const usdcSpend = inputAmount;
-			if (usdcSpend > this.usdcBalance + 1e-6) {
-				this.addToast('error', 'Insufficient USDC balance', `Available: ${formatUsdc(this.usdcBalance)}`);
-				return false;
-			}
-			const swapFee = usdcSpend * SWAP_FEE_RATE;
-			const totalFee = swapFee + priorityFeeUsdc;
-			const netForTokens = Math.max(0, usdcSpend - totalFee);
-			const receivedQty = netForTokens / execPrice;
-
-			this.usdcBalance = Math.max(0, this.usdcBalance - usdcSpend);
-			const existing = this.holdings[symbol];
-			if (existing && existing.amount > 0) {
-				const totalCost = existing.amount * existing.avgEntry + usdcSpend;
-				const totalQty = existing.amount + receivedQty;
-				this.holdings[symbol] = {
-					symbol,
-					amount: totalQty,
-					avgEntry: totalCost / totalQty
-				};
-			} else {
-				this.holdings[symbol] = {
-					symbol,
-					amount: receivedQty,
-					avgEntry: execPrice
-				};
-			}
-
-			this.recordTrade({
-				symbol,
-				side: 'buy',
-				orderType: 'market',
-				price: execPrice,
-				tokenAmount: receivedQty,
-				usdcValue: usdcSpend,
-				feeUsdc: totalFee
-			});
-			this.saveToStorage();
 			this.addToast(
 				'success',
-				`Bought ${symbol}`,
-				`${formatQty(receivedQty)} ${symbol} @ ${formatPrice(execPrice)}`
+				`Bought ${token.symbol}`,
+				`${formatQty(result.fill.tokenAmount)} ${token.symbol} @ ${formatPrice(result.fill.price)}`
 			);
-			return true;
 		} else {
-			const sellQty = inputAmount;
-			const existing = this.holdings[symbol];
-			if (!existing || sellQty > existing.amount + 1e-8) {
-				this.addToast(
-					'error',
-					`Insufficient ${symbol} balance`,
-					`Available: ${formatQty(existing?.amount ?? 0)} ${symbol}`
-				);
-				return false;
-			}
-
-			const actualSellQty = Math.min(sellQty, existing.amount);
-			const grossUsdc = actualSellQty * execPrice;
-			const totalFee = grossUsdc * SWAP_FEE_RATE + priorityFeeUsdc;
-			const netUsdc = Math.max(0, grossUsdc - totalFee);
-			const realizedPnl = netUsdc - actualSellQty * existing.avgEntry;
-
-			const remainingQty = existing.amount - actualSellQty;
-			if (remainingQty <= 1e-8) {
-				const next = { ...this.holdings };
-				delete next[symbol];
-				this.holdings = next;
-			} else {
-				this.holdings[symbol] = { ...existing, amount: remainingQty };
-			}
-			this.usdcBalance += netUsdc;
-
-			this.recordTrade({
-				symbol,
-				side: 'sell',
-				orderType: 'market',
-				price: execPrice,
-				tokenAmount: actualSellQty,
-				usdcValue: netUsdc,
-				feeUsdc: totalFee,
-				realizedPnl
-			});
-			this.saveToStorage();
+			const pnl = result.fill.realizedPnl ?? 0;
 			this.addToast(
 				'success',
-				`Sold ${symbol}`,
-				`Received ${formatUsdc(netUsdc)} (${realizedPnl >= 0 ? '+' : ''}${formatUsdc(realizedPnl)})`
+				`Sold ${token.symbol}`,
+				`Received ${formatUsdc(result.fill.usdcValue)} (${pnl >= 0 ? '+' : ''}${formatUsdc(pnl)})`
 			);
-			return true;
 		}
+		return {
+			ok: true,
+			positionId: result.positionId,
+			fillId: result.fill.id,
+			closed: result.closed
+		};
 	}
 
 	placeLimitOrder(
-		symbol: string,
+		mint: string,
 		side: OrderSide,
 		triggerPrice: number,
 		amount: number,
-		slippagePct: number
-	): boolean {
-		const token = this.tokens.find((t) => t.symbol === symbol);
-		if (!token || triggerPrice <= 0 || amount <= 0) {
-			this.addToast('error', 'Invalid order', 'Check the limit price and order amount.');
-			return false;
+		slippagePct: number,
+		options: {
+			note?: string;
+			decision?: PositionDecision;
+			decisionId?: string;
+			now?: number;
+		} = {}
+	): StoreActionResult {
+		const token = this.tokenByMint.get(mint);
+		if (!token) {
+			return this.fail('INVALID_ORDER', 'Token not found', 'The selected token is not in the market catalog.');
 		}
-
-		if (side === 'buy') {
-			const usdcValue = amount;
-			if (usdcValue > this.usdcBalance + 1e-6) {
-				this.addToast('error', 'Insufficient USDC balance', `Available: ${formatUsdc(this.usdcBalance)}`);
-				return false;
-			}
-			this.usdcBalance = Math.max(0, this.usdcBalance - usdcValue);
-			const tokenAmount = usdcValue / triggerPrice;
-			this.openOrders = [
-				{
-					id: `ord-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-					symbol,
-					side,
-					triggerPrice,
-					tokenAmount,
-					usdcValue,
-					createdAt: Date.now(),
-					slippagePct
-				},
-				...this.openOrders
-			];
-			this.saveToStorage();
-			this.addToast(
-				'info',
-				`Buy Limit ${symbol} Placed`,
-				`${formatUsdc(usdcValue)} when the price is ≤ ${formatPrice(triggerPrice)}`
-			);
-			return true;
-		} else {
-			const existing = this.holdings[symbol];
-			if (!existing || amount > existing.amount + 1e-8) {
-				this.addToast('error', `Insufficient ${symbol} balance`);
-				return false;
-			}
-			const sellQty = Math.min(amount, existing.amount);
-			const remaining = existing.amount - sellQty;
-			if (remaining <= 1e-8) {
-				const next = { ...this.holdings };
-				delete next[symbol];
-				this.holdings = next;
-			} else {
-				this.holdings[symbol] = { ...existing, amount: remaining };
-			}
-			const usdcValue = sellQty * triggerPrice;
-			this.openOrders = [
-				{
-					id: `ord-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-					symbol,
-					side,
-					triggerPrice,
-					tokenAmount: sellQty,
-					usdcValue,
-					createdAt: Date.now(),
-					slippagePct
-				},
-				...this.openOrders
-			];
-			this.saveToStorage();
-			this.addToast(
-				'info',
-				`Sell Limit ${symbol} Placed`,
-				`${formatQty(sellQty)} ${symbol} when the price is ≥ ${formatPrice(triggerPrice)}`
-			);
-			return true;
-		}
-	}
-
-	cancelOrder(orderId: string) {
-		const order = this.openOrders.find((o) => o.id === orderId);
-		if (!order) return;
-
-		if (order.side === 'buy') {
-			this.usdcBalance += order.usdcValue;
-		} else {
-			const existing = this.holdings[order.symbol];
-			if (existing) {
-				this.holdings[order.symbol] = {
-					...existing,
-					amount: existing.amount + order.tokenAmount
-				};
-			} else {
-				this.holdings[order.symbol] = {
-					symbol: order.symbol,
-					amount: order.tokenAmount,
-					avgEntry: order.triggerPrice
-				};
-			}
-		}
-
-		this.openOrders = this.openOrders.filter((o) => o.id !== orderId);
-		this.saveToStorage();
-		this.addToast('info', 'Order cancelled', `The ${order.symbol} funds were returned to your balance.`);
-	}
-
-	closePosition(symbol: string) {
-		const existing = this.holdings[symbol];
-		if (!existing || existing.amount <= 0) return;
-		this.executeMarketOrder(symbol, 'sell', existing.amount, 0.5, 'normal');
-	}
-
-	resetPortfolio() {
-		this.usdcBalance = DEFAULT_USDC;
-		this.holdings = {
-			SOL: { ...DEFAULT_HOLDINGS.SOL },
-			JUP: { ...DEFAULT_HOLDINGS.JUP }
+		const now = options.now ?? Date.now();
+		const note = options.note?.trim() || undefined;
+		const decision: PositionDecision = options.decision ?? {
+			kind: 'user',
+			...(note ? { note } : {}),
+			...(options.decisionId ? { decisionId: options.decisionId } : {}),
+			capturedAt: now
 		};
-		this.openOrders = [];
-		this.trades = [];
+		const result = enginePlaceLimitOrder(this.currentState(), {
+			mint,
+			symbol: token.symbol,
+			side,
+			triggerPrice,
+			amount,
+			slippagePct,
+			decision,
+			now
+		});
+		if (!result.ok) {
+			const detail =
+				result.code === 'INSUFFICIENT_USDC' || result.code === 'INSUFFICIENT_TOKEN'
+					? `Available: ${
+							result.code === 'INSUFFICIENT_USDC'
+								? formatUsdc(this.usdcBalance)
+								: `${formatQty(this.availableAmount(mint))} ${token.symbol}`
+						}`
+					: result.message;
+			return this.fail(result.code, undefined, detail, token.symbol);
+		}
+		this.applyTradingState(result.state);
 		this.saveToStorage();
-		this.addToast('info', 'Demo portfolio reset', 'Balance restored to 10,000 USDC, 12.5 SOL and 850 JUP.');
+		if (side === 'buy') {
+			this.addToast(
+				'info',
+				`Buy Limit ${token.symbol} Placed`,
+				`${formatUsdc(result.order.usdcValue)} when the price is ≤ ${formatPrice(result.order.triggerPrice)}`
+			);
+		} else {
+			this.addToast(
+				'info',
+				`Sell Limit ${token.symbol} Placed`,
+				`${formatQty(result.order.tokenAmount)} ${token.symbol} when the price is ≥ ${formatPrice(result.order.triggerPrice)}`
+			);
+		}
+		return { ok: true, orderId: result.order.id };
+	}
+
+	cancelOrder(orderId: string): StoreActionResult {
+		const result = cancelLimitOrder(this.currentState(), orderId, { now: Date.now() });
+		if (!result.ok) return this.failFromEngine(result);
+		this.applyTradingState(result.state);
+		this.saveToStorage();
+		this.addToast(
+			'info',
+			'Order cancelled',
+			result.order.side === 'buy'
+				? `The ${result.order.symbol} funds were returned to your balance.`
+				: `The ${result.order.symbol} sell reservation was released.`
+		);
+		return { ok: true, orderId };
+	}
+
+	closePosition(mint: string, note?: string): StoreActionResult {
+		const quantity = this.availableAmount(mint);
+		const token = this.tokenByMint.get(mint);
+		if (!(quantity > 0) || !token) {
+			return this.fail('POSITION_NOT_FOUND', 'No open position', 'There is no available position to close.');
+		}
+		return this.executeMarketOrder(mint, 'sell', quantity, 0.5, 'normal', { note });
+	}
+
+	/** Resets the paper account (Phase 3 resets the AI playbook from the dashboard). */
+	resetAccount(): void {
+		const state = engineResetAccount(this.currentState(), { now: Date.now() });
+		this.applyTradingState(state);
+		this.saveToStorage();
+		this.addToast(
+			'info',
+			'Portfolio reset',
+			'Balance restored to 10,000 USDC with no open positions.'
+		);
+	}
+
+	resetPortfolio(): void {
+		this.resetAccount();
+	}
+
+	deposit(amountUsdc: number, note?: string): StoreActionResult {
+		const result = engineDeposit(this.currentState(), {
+			amountUsdc,
+			note,
+			prices: this.priceByMint,
+			now: Date.now()
+		});
+		if (!result.ok) return this.failFromEngine(result);
+		this.applyTradingState(result.state);
+		this.saveToStorage();
+		this.addToast(
+			'success',
+			'Deposit complete',
+			`${formatUsdc(result.movement.amountUsdc)} added. Balance: ${formatUsdc(result.movement.balanceAfter)}`
+		);
+		return { ok: true };
+	}
+
+	withdraw(amountUsdc: number, note?: string): StoreActionResult {
+		const result = engineWithdraw(this.currentState(), {
+			amountUsdc,
+			note,
+			prices: this.priceByMint,
+			now: Date.now()
+		});
+		if (!result.ok) return this.failFromEngine(result);
+		this.applyTradingState(result.state);
+		this.saveToStorage();
+		this.addToast(
+			'success',
+			'Withdrawal complete',
+			`${formatUsdc(result.movement.amountUsdc)} withdrawn. Balance: ${formatUsdc(result.movement.balanceAfter)}`
+		);
+		return { ok: true };
+	}
+
+	ratePosition(positionId: string, stars: 1 | 2 | 3 | 4 | 5, comment: string): StoreActionResult {
+		const result = engineRatePosition(this.currentState(), {
+			positionId,
+			stars,
+			comment,
+			now: Date.now()
+		});
+		if (!result.ok) return this.failFromEngine(result);
+		this.applyTradingState(result.state);
+		this.saveToStorage();
+		return { ok: true, positionId };
+	}
+
+	setPositionNote(positionId: string, scope: 'open' | 'close', note: string | undefined): StoreActionResult {
+		const result = engineSetPositionNote(this.currentState(), positionId, scope, note, {
+			now: Date.now()
+		});
+		if (!result.ok) return this.failFromEngine(result);
+		this.applyTradingState(result.state);
+		this.saveToStorage();
+		return { ok: true, positionId };
+	}
+
+	setTeamWatch(positionId: string, enabled: boolean): StoreActionResult {
+		const result = engineSetTeamWatch(this.currentState(), positionId, enabled);
+		if (!result.ok) return this.failFromEngine(result);
+		this.applyTradingState(result.state);
+		this.saveToStorage();
+		return { ok: true, positionId };
 	}
 
 	async connectWallet(providerName: 'Phantom' | 'Solflare' | 'Backpack' | 'Demo') {

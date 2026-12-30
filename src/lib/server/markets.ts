@@ -178,8 +178,8 @@ function buildTokens(raw: JupiterToken[]): SolanaToken[] {
 		});
 	}
 
-	// Symbols are the identity across the trading state; keep one token per symbol
-	// (prefer known legacy tokens, then the largest market cap and liquidity).
+	// Tokens are identified by mint across the app; different mints may share a symbol.
+	// Keep one token per mint (prefer known legacy tokens, then the largest market cap and liquidity).
 	candidates.sort(
 		(a, b) =>
 			Number(b.legacy) - Number(a.legacy) ||
@@ -187,23 +187,24 @@ function buildTokens(raw: JupiterToken[]): SolanaToken[] {
 			b.token.liquidity - a.token.liquidity
 	);
 
-	const bySymbol = new Map<string, SolanaToken>();
+	const byMint = new Map<string, SolanaToken>();
 	for (const candidate of candidates) {
-		if (!bySymbol.has(candidate.token.symbol)) bySymbol.set(candidate.token.symbol, candidate.token);
+		if (!byMint.has(candidate.token.mint)) byMint.set(candidate.token.mint, candidate.token);
 	}
 
 	// Keep legacy tokens available even when they do not appear in the Jupiter response.
 	for (const legacy of INITIAL_TOKENS) {
-		if (!bySymbol.has(legacy.symbol)) {
-			bySymbol.set(legacy.symbol, { ...legacy, lastDirection: 'flat' });
+		if (!byMint.has(legacy.mint)) {
+			byMint.set(legacy.mint, { ...legacy, lastDirection: 'flat' });
 		}
 	}
 
-	return [...bySymbol.values()].sort(
+	return [...byMint.values()].sort(
 		(a, b) =>
 			b.marketCap - a.marketCap ||
 			b.volume24h - a.volume24h ||
-			a.symbol.localeCompare(b.symbol)
+			a.symbol.localeCompare(b.symbol) ||
+			a.mint.localeCompare(b.mint)
 	);
 }
 

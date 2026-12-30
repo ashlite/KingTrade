@@ -220,6 +220,8 @@ export interface DebateRun {
 	};
 	executionStatus: 'pending' | 'executed' | 'blocked' | 'dismissed' | 'hold';
 	executedUsdc?: number;
+	/** Position created or updated when this run was executed. */
+	positionId?: string;
 	source: 'live' | 'simulated';
 }
 

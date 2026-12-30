@@ -27,16 +27,21 @@ import type {
 } from '#lib/agent/types.ts';
 import type { AuthContext, UserProfile } from '#lib/auth/types.ts';
 import { WIB_OFFSET_MS, normalizeUsage, todayWib } from '#lib/auth/types.ts';
-import { generateFakeTxSignature } from '#lib/market.ts';
-import type {
-	ExecutedTrade,
-	Holding,
-	OpenOrder,
-	OrderSide,
-	PriorityTier,
-	SolanaToken,
-	Timeframe
-} from '#lib/types.ts';
+import { INITIAL_TOKENS } from '#lib/tokens.ts';
+import type { SolanaToken } from '#lib/types.ts';
+import {
+	DEFAULT_SOL_PRICE,
+	availableTokenAmount,
+	derivedTrades,
+	executeMarketOrder,
+	fillTriggeredLimitOrders,
+	findOpenPositionByMint,
+	getOpenPositions
+} from '#lib/trading/engine.ts';
+import { debateRunToPositionDecision } from '#lib/trading/legacy.ts';
+import { isLegacyTradingState, migrateTradingState } from '#lib/trading/migrate.ts';
+import { computeEquityUsdc } from '#lib/trading/metrics.ts';
+import type { PriceMap, TradingStateV2 } from '#lib/trading/types.ts';
 import {
 	runDebateTradeTask,
 	runOpportunityScanTask,
@@ -51,20 +56,9 @@ import { getUserState, saveUserState } from './state.ts';
 import { scrapeTopWhales, syncHeliusWebhook } from './whaleScraper.ts';
 
 const DAY_MS = 86_400_000;
-const SWAP_FEE_RATE = 0.001;
-const PRIORITY_FEE_SOL: Record<PriorityTier, number> = {
-	normal: 0.00005,
-	fast: 0.0005,
-	turbo: 0.0025
-};
-const DEFAULT_SOL_PRICE = 184.62;
-const DEFAULT_USDC_BALANCE = 10_000;
-const DEFAULT_HOLDINGS: Record<string, Holding> = {
-	SOL: { symbol: 'SOL', amount: 12.5, avgEntry: 176.4 },
-	JUP: { symbol: 'JUP', amount: 850, avgEntry: 0.89 }
-};
-const DEFAULT_FAVORITES = ['SOL', 'JUP', 'WIF', 'BONK'];
-const VALID_TIMEFRAMES: Timeframe[] = ['1m', '5m', '15m', '1h', '4h', '1d'];
+const LEGACY_SYMBOL_BY_SYMBOL = new Map(
+	INITIAL_TOKENS.map((token) => [token.symbol.toUpperCase(), token.mint])
+);
 
 const WEEKDAY_INDEX: Record<string, number> = {
 	minggu: 0,
@@ -105,15 +99,7 @@ interface AgentState extends Record<string, unknown> {
 	serverAutomation?: ServerAutomationState;
 }
 
-interface TradingState extends Record<string, unknown> {
-	usdcBalance: number;
-	holdings: Record<string, Holding>;
-	openOrders: OpenOrder[];
-	trades: ExecutedTrade[];
-	favorites: string[];
-	selectedSymbol: string;
-	timeframe: Timeframe;
-}
+type TradingState = TradingStateV2;
 
 interface WhaleInboxDoc {
 	signals?: WhaleSignal[];
@@ -280,40 +266,6 @@ function normalizeModuleConfigs(raw: unknown): Record<AgentModuleId, ModuleModel
 	return result;
 }
 
-function normalizeTradingState(raw: Record<string, unknown> | null): TradingState {
-	const source = raw ? structuredClone(raw) : {};
-	const holdingsRaw = source.holdings;
-	const holdings =
-		holdingsRaw && typeof holdingsRaw === 'object' && !Array.isArray(holdingsRaw)
-			? (holdingsRaw as Record<string, Holding>)
-			: structuredClone(DEFAULT_HOLDINGS);
-	const timeframeRaw = source.timeframe;
-	const timeframe =
-		typeof timeframeRaw === 'string' && VALID_TIMEFRAMES.includes(timeframeRaw as Timeframe)
-			? (timeframeRaw as Timeframe)
-			: '15m';
-	const favoritesRaw = source.favorites;
-	const favorites = Array.isArray(favoritesRaw)
-		? favoritesRaw.filter((item): item is string => typeof item === 'string')
-		: [...DEFAULT_FAVORITES];
-	return {
-		...source,
-		usdcBalance:
-			typeof source.usdcBalance === 'number' && Number.isFinite(source.usdcBalance)
-				? source.usdcBalance
-				: DEFAULT_USDC_BALANCE,
-		holdings,
-		openOrders: Array.isArray(source.openOrders) ? (source.openOrders as OpenOrder[]) : [],
-		trades: Array.isArray(source.trades) ? (source.trades as ExecutedTrade[]) : [],
-		favorites,
-		selectedSymbol:
-			typeof source.selectedSymbol === 'string' && source.selectedSymbol.trim()
-				? source.selectedSymbol
-				: 'SOL',
-		timeframe
-	};
-}
-
 function normalizeScraperState(raw: unknown): WhaleScraperState {
 	const stored = raw && typeof raw === 'object' ? (raw as Partial<WhaleScraperState>) : {};
 	return { ...DEFAULT_WHALE_SCRAPER_STATE, ...stored };
@@ -346,9 +298,7 @@ function isQuotaCode(code: string): boolean {
 }
 
 function openPositionsCount(trading: TradingState): number {
-	return Object.values(trading.holdings).filter(
-		(holding) => holding && Number(holding.amount) > 1e-8
-	).length;
+	return getOpenPositions(trading).length;
 }
 
 function dailyLlmCostUsd(agent: AgentState, now: number): number {
@@ -357,245 +307,99 @@ function dailyLlmCostUsd(agent: AgentState, now: number): number {
 		.reduce((sum, run) => sum + (run.usage?.estimatedCostUsd || 0), 0);
 }
 
-function recordTrade(
-	trading: TradingState,
-	entry: Omit<ExecutedTrade, 'id' | 'timestamp' | 'txSignature'>
-): void {
-	const trade: ExecutedTrade = {
-		...entry,
-		id: `tr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-		timestamp: Date.now(),
-		txSignature: generateFakeTxSignature()
-	};
-	trading.trades = [trade, ...trading.trades].slice(0, 100);
+function priceMapFor(tokenMap: Map<string, SolanaToken>): PriceMap {
+	const prices = new Map<string, number>();
+	for (const [mint, token] of tokenMap) {
+		if (token && Number.isFinite(token.price) && token.price > 0) prices.set(mint, token.price);
+	}
+	return prices;
 }
 
-function fillLimitOrder(trading: TradingState, order: OpenOrder, token: SolanaToken): void {
-	const execPrice = order.triggerPrice;
-	const grossUsdc = order.tokenAmount * execPrice;
-	const feeUsdc = grossUsdc * SWAP_FEE_RATE;
-
-	if (order.side === 'buy') {
-		const netTokens = Math.max(0, (order.usdcValue - feeUsdc) / execPrice);
-		const existing = trading.holdings[order.symbol];
-		if (existing && existing.amount > 0) {
-			const totalCost = existing.amount * existing.avgEntry + order.usdcValue;
-			const totalQty = existing.amount + netTokens;
-			trading.holdings[order.symbol] = {
-				symbol: order.symbol,
-				amount: totalQty,
-				avgEntry: totalCost / totalQty
-			};
-		} else {
-			trading.holdings[order.symbol] = {
-				symbol: order.symbol,
-				amount: netTokens,
-				avgEntry: execPrice
-			};
-		}
-		recordTrade(trading, {
-			symbol: order.symbol,
-			side: 'buy',
-			orderType: 'limit',
-			price: execPrice,
-			tokenAmount: netTokens,
-			usdcValue: order.usdcValue,
-			feeUsdc
-		});
-	} else {
-		const proceeds = grossUsdc - feeUsdc;
-		trading.usdcBalance += proceeds;
-		const existing = trading.holdings[order.symbol];
-		const avgEntry = existing?.avgEntry ?? execPrice;
-		const realizedPnl = proceeds - order.tokenAmount * avgEntry;
-		recordTrade(trading, {
-			symbol: order.symbol,
-			side: 'sell',
-			orderType: 'limit',
-			price: execPrice,
-			tokenAmount: order.tokenAmount,
-			usdcValue: proceeds,
-			feeUsdc,
-			realizedPnl
-		});
+function tokenForSymbol(tokens: SolanaToken[], symbol: string): SolanaToken | undefined {
+	const target = String(symbol ?? '').trim().toUpperCase();
+	if (!target) return undefined;
+	const matches = tokens.filter((token) => token.symbol.toUpperCase() === target);
+	if (matches.length === 0) return undefined;
+	const legacyMint = LEGACY_SYMBOL_BY_SYMBOL.get(target);
+	if (legacyMint) {
+		const legacy = matches.find((token) => token.mint === legacyMint);
+		if (legacy) return legacy;
 	}
-	// The token parameter confirms the symbol is valid before the fill (the trigger price is still the reference).
-	void token;
-}
-
-function checkLimitOrders(trading: TradingState, tokenMap: Map<string, SolanaToken>): boolean {
-	if (trading.openOrders.length === 0 || tokenMap.size === 0) return false;
-	const remaining: OpenOrder[] = [];
-	let changed = false;
-	for (const order of trading.openOrders) {
-		const token = tokenMap.get(order.symbol);
-		if (!token) {
-			remaining.push(order);
-			continue;
-		}
-		const hit =
-			(order.side === 'buy' && token.price <= order.triggerPrice) ||
-			(order.side === 'sell' && token.price >= order.triggerPrice);
-		if (!hit) {
-			remaining.push(order);
-			continue;
-		}
-		fillLimitOrder(trading, order, token);
-		changed = true;
-	}
-	if (changed) trading.openOrders = remaining;
-	return changed;
-}
-
-function totalEquityUsdc(trading: TradingState, tokenMap: Map<string, SolanaToken>): number {
-	let total = trading.usdcBalance;
-	for (const order of trading.openOrders) {
-		if (order.side === 'buy') total += Number(order.usdcValue) || 0;
-	}
-	for (const holding of Object.values(trading.holdings)) {
-		if (!holding || Number(holding.amount) <= 1e-8) continue;
-		const price = tokenMap.get(holding.symbol)?.price ?? holding.avgEntry ?? 0;
-		total += Number(holding.amount) * Number(price);
-	}
-	return total;
-}
-
-interface PaperOrderParams {
-	symbol: string;
-	side: OrderSide;
-	inputAmount: number;
-	slippagePct: number;
-	priority: PriorityTier;
-	price: number;
-	solPrice: number;
-}
-
-function executePaperMarketOrder(trading: TradingState, params: PaperOrderParams): boolean {
-	const { symbol, side, inputAmount, slippagePct, priority, price, solPrice } = params;
-	if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(inputAmount) || inputAmount <= 0) {
-		return false;
-	}
-
-	const slippageFactor = (Math.min(slippagePct, 5) * 0.12) / 100;
-	const execPrice = side === 'buy' ? price * (1 + slippageFactor) : price * (1 - slippageFactor);
-	const priorityFeeUsdc = PRIORITY_FEE_SOL[priority] * solPrice;
-
-	if (side === 'buy') {
-		const usdcSpend = inputAmount;
-		if (usdcSpend > trading.usdcBalance + 1e-6) return false;
-		const swapFee = usdcSpend * SWAP_FEE_RATE;
-		const totalFee = swapFee + priorityFeeUsdc;
-		const netForTokens = Math.max(0, usdcSpend - totalFee);
-		const receivedQty = netForTokens / execPrice;
-
-		trading.usdcBalance = Math.max(0, trading.usdcBalance - usdcSpend);
-		const existing = trading.holdings[symbol];
-		if (existing && existing.amount > 0) {
-			const totalCost = existing.amount * existing.avgEntry + usdcSpend;
-			const totalQty = existing.amount + receivedQty;
-			trading.holdings[symbol] = {
-				symbol,
-				amount: totalQty,
-				avgEntry: totalCost / totalQty
-			};
-		} else {
-			trading.holdings[symbol] = {
-				symbol,
-				amount: receivedQty,
-				avgEntry: execPrice
-			};
-		}
-		recordTrade(trading, {
-			symbol,
-			side: 'buy',
-			orderType: 'market',
-			price: execPrice,
-			tokenAmount: receivedQty,
-			usdcValue: usdcSpend,
-			feeUsdc: totalFee
-		});
-		return true;
-	}
-
-	const sellQty = inputAmount;
-	const existing = trading.holdings[symbol];
-	if (!existing || sellQty > existing.amount + 1e-8) return false;
-	const actualSellQty = Math.min(sellQty, existing.amount);
-	const grossUsdc = actualSellQty * execPrice;
-	const totalFee = grossUsdc * SWAP_FEE_RATE + priorityFeeUsdc;
-	const netUsdc = Math.max(0, grossUsdc - totalFee);
-	const realizedPnl = netUsdc - actualSellQty * existing.avgEntry;
-
-	const remainingQty = existing.amount - actualSellQty;
-	if (remainingQty <= 1e-8) {
-		delete trading.holdings[symbol];
-	} else {
-		trading.holdings[symbol] = { ...existing, amount: remainingQty };
-	}
-	trading.usdcBalance += netUsdc;
-	recordTrade(trading, {
-		symbol,
-		side: 'sell',
-		orderType: 'market',
-		price: execPrice,
-		tokenAmount: actualSellQty,
-		usdcValue: netUsdc,
-		feeUsdc: totalFee,
-		realizedPnl
-	});
-	return true;
+	return matches[0];
 }
 
 function maybeExecuteDebateRun(
 	agent: AgentState,
 	trading: TradingState,
 	run: DebateRun,
+	tokens: SolanaToken[],
 	tokenMap: Map<string, SolanaToken>,
-	automation: AutomationConfig
-): boolean {
-	if (!agent.autoTraderEnabled || automation.executionMode !== 'auto-paper') return false;
-	if (!run.guardrails.passed || run.decision.action === 'HOLD') return false;
-
-	const price = tokenMap.get(run.symbol)?.price ?? run.priceAtRun;
-	const solPrice = tokenMap.get('SOL')?.price ?? DEFAULT_SOL_PRICE;
+	automation: AutomationConfig,
+	now: number
+): { trading: TradingState; changed: boolean } {
+	if (!agent.autoTraderEnabled || automation.executionMode !== 'auto-paper') {
+		return { trading, changed: false };
+	}
+	if (!run.guardrails.passed || run.decision.action === 'HOLD') {
+		return { trading, changed: false };
+	}
+	const token = tokenForSymbol(tokens, run.symbol);
+	if (!token) return { trading, changed: false };
+	const prices = priceMapFor(tokenMap);
+	const solPrice = tokenMap.get(INITIAL_TOKENS.find((item) => item.symbol === 'SOL')?.mint ?? '')?.price ?? DEFAULT_SOL_PRICE;
 
 	if (run.decision.action === 'BUY') {
-		const equity = totalEquityUsdc(trading, tokenMap);
+		const equity = computeEquityUsdc(trading, prices);
 		const usdcSize = Math.min(
 			trading.usdcBalance,
 			Math.max(25, (equity * run.decision.allocationPct) / 100)
 		);
 		const amount = Number(usdcSize.toFixed(2));
-		const ok = executePaperMarketOrder(trading, {
-			symbol: run.symbol,
+		const decision = debateRunToPositionDecision(run, 'entry', now);
+		const result = executeMarketOrder(trading, {
+			mint: token.mint,
+			symbol: token.symbol,
 			side: 'buy',
 			inputAmount: amount,
+			price: token.price > 0 ? token.price : run.priceAtRun,
 			slippagePct: run.decision.slippagePct,
 			priority: 'fast',
-			price,
-			solPrice
+			solPrice,
+			decision,
+			actor: 'agent',
+			prices,
+			now
 		});
-		if (!ok) return false;
+		if (!result.ok) return { trading, changed: false };
 		run.executionStatus = 'executed';
 		run.executedUsdc = amount;
-		return true;
+		run.positionId = result.positionId;
+		return { trading: result.state, changed: true };
 	}
 
-	const qty = trading.holdings[run.symbol]?.amount ?? 0;
-	if (qty <= 0) return false;
-	const ok = executePaperMarketOrder(trading, {
-		symbol: run.symbol,
+	const position = findOpenPositionByMint(trading, token.mint);
+	const qty = availableTokenAmount(trading, token.mint);
+	if (!position || qty <= 0) return { trading, changed: false };
+	const decision = debateRunToPositionDecision(run, 'exit', now);
+	const result = executeMarketOrder(trading, {
+		mint: token.mint,
+		symbol: token.symbol,
 		side: 'sell',
 		inputAmount: qty,
+		price: token.price > 0 ? token.price : run.priceAtRun,
 		slippagePct: run.decision.slippagePct,
 		priority: 'fast',
-		price,
-		solPrice
+		solPrice,
+		decision,
+		actor: 'agent',
+		prices,
+		now
 	});
-	if (!ok) return false;
+	if (!result.ok) return { trading, changed: false };
 	run.executionStatus = 'executed';
 	run.executedUsdc = 0;
-	return true;
+	run.positionId = result.positionId;
+	return { trading: result.state, changed: true };
 }
 
 function applyWeeklyReviewApproval(agent: AgentState, guardrails: GuardrailsConfig, reviewId: string): void {
@@ -680,10 +484,20 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 	if (!hasAgentState && !hasTradingState) return;
 
 	const agent = hasAgentState ? (structuredClone(agentDoc.data) as AgentState) : null;
-	const trading = normalizeTradingState(tradingDoc.exists ? tradingDoc.data : null);
+	let trading: TradingState;
+	let tradingDirty = false;
+	if (isLegacyTradingState(tradingDoc.data)) {
+		// Legacy v1 documents need the market catalog to resolve symbols to mints.
+		const tokens = await ctx.getTokens();
+		const migrated = migrateTradingState(tradingDoc.data, { tokens, now });
+		trading = migrated.state;
+		tradingDirty = migrated.summary.migrated;
+	} else {
+		const migrated = migrateTradingState(tradingDoc.exists ? tradingDoc.data : null, { now });
+		trading = migrated.state;
+	}
 
 	let agentDirty = false;
-	let tradingDirty = false;
 
 	// Hydrate/normalize the agent configuration in memory. Changes are only written when automation acts.
 	let automation: AutomationConfig = normalizeAutomation(agent?.automation);
@@ -721,9 +535,14 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 		return active ?? structuredClone(INITIAL_PLAYBOOK);
 	};
 
-	const getTokenMap = async (): Promise<Map<string, SolanaToken>> => {
+	const getTokenMaps = async (): Promise<{
+		tokens: SolanaToken[];
+		tokenMap: Map<string, SolanaToken>;
+		prices: PriceMap;
+	}> => {
 		const tokens = await ctx.getTokens();
-		return new Map(tokens.map((token) => [token.symbol, token]));
+		const tokenMap = new Map(tokens.map((token) => [token.mint, token]));
+		return { tokens, tokenMap, prices: priceMapFor(tokenMap) };
 	};
 
 	const pauseForQuota = (): void => {
@@ -746,8 +565,10 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 	// 1) Paper trading limit orders are processed on the server (no LLM).
 	// ---------------------------------------------------------------------
 	if (trading.openOrders.length > 0) {
-		const tokenMap = await getTokenMap();
-		if (checkLimitOrders(trading, tokenMap)) {
+		const { prices } = await getTokenMaps();
+		const filled = fillTriggeredLimitOrders(trading, prices, { now });
+		trading = filled.state;
+		if (filled.filled.length > 0) {
 			tradingDirty = true;
 			actions.push('limit-orders');
 			if (agent) {
@@ -755,10 +576,15 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 				agentDirty = true;
 			}
 		}
+		for (const error of filled.errors) {
+			errors.push(`limit-orders: ${error.code}`);
+		}
 	}
 
 	if (!agent) {
-		if (tradingDirty) await saveUserState(uid, 'trading', trading);
+		if (tradingDirty) {
+			await saveUserState(uid, 'trading', trading as unknown as Record<string, unknown>);
+		}
 		return;
 	}
 
@@ -859,7 +685,7 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 
 		if (incoming.length > 0) {
 			const processedIds: string[] = [];
-			const tokenMap = await getTokenMap();
+			const { tokens, tokenMap } = await getTokenMaps();
 			const activePlaybook = getActivePlaybook();
 
 			for (const rawSignal of incoming) {
@@ -881,7 +707,7 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 				};
 				agentDirty = true;
 
-				const token = tokenMap.get(signal.symbol);
+				const token = tokenForSymbol(tokens, signal.symbol);
 				const analyzeResult = await runWhaleAnalyzeTask(
 					auth,
 					{
@@ -981,9 +807,17 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 						} else {
 							addInMemoryUsage(auth, debateResult.usage);
 							const run = debateResult.data;
-							if (
-								maybeExecuteDebateRun(agent, trading, run, tokenMap, automation)
-							) {
+							const execution = maybeExecuteDebateRun(
+								agent,
+								trading,
+								run,
+								tokens,
+								tokenMap,
+								automation,
+								now
+							);
+							trading = execution.trading;
+							if (execution.changed) {
 								tradingDirty = true;
 								actions.push(`auto-trade:${run.symbol}:${run.decision.action}`);
 							}
@@ -1068,8 +902,7 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 				}
 
 				if (!blocked) {
-					const tokens = await ctx.getTokens();
-					const tokenMap = new Map(tokens.map((token) => [token.symbol, token]));
+					const { tokens, tokenMap } = await getTokenMaps();
 					const scanTokens = [...tokens]
 						.sort((a, b) => (b.marketCap || 0) - (a.marketCap || 0))
 						.slice(0, 250)
@@ -1140,7 +973,8 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 								) {
 									break;
 								}
-								if ((trading.holdings[candidate.symbol]?.amount ?? 0) > 0) continue;
+								const token = tokenForSymbol(tokens, candidate.symbol);
+								if (token && findOpenPositionByMint(trading, token.mint)) continue;
 								if (
 									(agent.debateRuns ?? []).some(
 										(run) =>
@@ -1162,7 +996,6 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 									continue;
 								}
 
-								const token = tokenMap.get(candidate.symbol);
 								const debateResult = await runDebateTradeTask(
 									auth,
 									{
@@ -1192,7 +1025,17 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 								}
 								addInMemoryUsage(auth, debateResult.usage);
 								const run = debateResult.data;
-								if (maybeExecuteDebateRun(agent, trading, run, tokenMap, automation)) {
+								const execution = maybeExecuteDebateRun(
+									agent,
+									trading,
+									run,
+									tokens,
+									tokenMap,
+									automation,
+									nowCycle
+								);
+								trading = execution.trading;
+								if (execution.changed) {
 									tradingDirty = true;
 									executed += 1;
 									actions.push(`auto-trade:${run.symbol}:${run.decision.action}`);
@@ -1299,7 +1142,7 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 					const reviewResult = await runWeeklyReviewTask(
 						auth,
 						{
-							trades: trading.trades.map((trade) => ({
+							trades: derivedTrades(trading).map((trade) => ({
 								symbol: trade.symbol,
 								side: trade.side,
 								realizedPnl: trade.realizedPnl,
@@ -1359,7 +1202,7 @@ async function processUserAutomation(ctx: UserProcessContext): Promise<void> {
 	// Save only when something actually changed so state being edited in the browser is not overwritten.
 	if (tradingDirty) {
 		try {
-			await saveUserState(uid, 'trading', trading);
+			await saveUserState(uid, 'trading', trading as unknown as Record<string, unknown>);
 		} catch (error) {
 			errors.push(`save-trading: ${error instanceof Error ? error.message : 'unknown'}`);
 		}

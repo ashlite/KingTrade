@@ -30,9 +30,9 @@
 	}
 
 	$effect(() => {
-		const sym = store.selectedSymbol;
-		if (sym !== lastSymbol) {
-			lastSymbol = sym;
+		const mint = store.selectedMint;
+		if (mint !== lastSymbol) {
+			lastSymbol = mint;
 			untrack(() => {
 				seedTrades(store.selectedToken.price);
 			});
@@ -40,7 +40,7 @@
 	});
 
 	onMount(() => {
-		lastSymbol = store.selectedSymbol;
+		lastSymbol = store.selectedMint;
 		seedTrades(store.selectedToken.price);
 		tapeTimer = setInterval(() => {
 			recentTrades = [createTradeEntry(store.selectedToken.price), ...recentTrades].slice(0, 22);

@@ -13,6 +13,14 @@
 	let activeTab = $state<'positions' | 'balances' | 'orders' | 'history'>('positions');
 	let confirmReset = $state(false);
 
+	let duplicateSymbols = $derived(
+		new Set(
+			store.positions
+				.map((position) => position.symbol)
+				.filter((symbol, index, list) => list.indexOf(symbol) !== index)
+		)
+	);
+
 	function handleReset() {
 		if (!confirmReset) {
 			confirmReset = true;
@@ -96,11 +104,11 @@
 						</tr>
 					</thead>
 					<tbody class="divide-y divide-slate-800/40 font-mono text-[11px] tabular-nums">
-						{#each store.positions as pos (pos.symbol)}
+						{#each store.positions as pos (pos.id)}
 							<tr class="transition hover:bg-[#0f1621]">
 								<td class="px-3 py-2 font-sans">
 									<button
-										onclick={() => store.selectToken(pos.symbol)}
+										onclick={() => store.selectMint(pos.mint)}
 										class="flex cursor-pointer items-center gap-2 text-left hover:text-emerald-300"
 									>
 										<div
@@ -109,10 +117,17 @@
 										>
 											{pos.symbol.slice(0, 2)}
 										</div>
-										<span class="font-bold text-slate-100">{pos.symbol}</span>
+										<span class="flex flex-col">
+											<span class="font-bold text-slate-100">{pos.symbol}</span>
+											{#if duplicateSymbols.has(pos.symbol)}
+												<span class="font-mono text-[9px] font-normal text-slate-500">
+													{pos.mint.slice(0, 4)}…{pos.mint.slice(-4)}
+												</span>
+											{/if}
+										</span>
 									</button>
 								</td>
-								<td class="px-3 py-2 text-right text-slate-200">{formatQty(pos.amount)}</td>
+								<td class="px-3 py-2 text-right text-slate-200">{formatQty(pos.remainingAmount)}</td>
 								<td class="px-3 py-2 text-right text-slate-400">{formatPrice(pos.avgEntry)}</td>
 								<td class="px-3 py-2 text-right text-slate-200">{formatPrice(pos.currentPrice)}</td>
 								<td class="px-3 py-2 text-right font-semibold text-white">
@@ -130,7 +145,7 @@
 								</td>
 								<td class="px-3 py-2 text-right font-sans">
 									<button
-										onclick={() => store.closePosition(pos.symbol)}
+										onclick={() => store.closePosition(pos.mint)}
 										class="cursor-pointer rounded border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[10px] font-semibold text-rose-300 transition hover:bg-rose-500/20"
 									>
 										Close 100%
@@ -160,13 +175,20 @@
 				</div>
 
 				<!-- Token Cards -->
-				{#each store.positions as pos (pos.symbol)}
+				{#each store.positions as pos (pos.id)}
 					<button
-						onclick={() => store.selectToken(pos.symbol)}
+						onclick={() => store.selectMint(pos.mint)}
 						class="cursor-pointer rounded-lg border border-slate-800/80 bg-[#0d131c] p-3 text-left transition hover:border-slate-700"
 					>
 						<div class="flex items-center justify-between">
-							<span class="text-xs font-bold text-white">{pos.symbol}</span>
+							<span class="flex items-center gap-2 text-xs font-bold text-white">
+								{pos.symbol}
+								{#if duplicateSymbols.has(pos.symbol)}
+									<span class="font-mono text-[9px] font-normal text-slate-500">
+										{pos.mint.slice(0, 4)}…{pos.mint.slice(-4)}
+									</span>
+								{/if}
+							</span>
 							<span
 								class="font-mono text-[10px] font-semibold {pos.unrealizedPnl >= 0
 									? 'text-emerald-400'
@@ -176,7 +198,7 @@
 							</span>
 						</div>
 						<div class="mt-2 font-mono text-base font-bold tabular-nums text-white">
-							{formatQty(pos.amount)}
+							{formatQty(pos.remainingAmount)}
 						</div>
 						<div class="mt-1 flex items-center justify-between font-mono text-[10px] text-slate-400">
 							<span>{formatUsdc(pos.valueUsdc)}</span>

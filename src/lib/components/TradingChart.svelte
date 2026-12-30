@@ -188,16 +188,18 @@
 		);
 	}
 
-	async function loadCandles(symbol: string, tf: Timeframe, refPrice: number) {
+	async function loadCandles(mint: string, symbol: string, tf: Timeframe, refPrice: number) {
 		loading = true;
 		try {
-			const res = await apiFetch(`/api/candles?symbol=${encodeURIComponent(symbol)}&tf=${tf}&price=${refPrice}`);
+			const res = await apiFetch(
+				`/api/candles?mint=${encodeURIComponent(mint)}&symbol=${encodeURIComponent(symbol)}&tf=${tf}&price=${refPrice}`
+			);
 			if (!res.ok) throw new Error('Candle fetch error');
 			const payload = (await res.json()) as {
 				source: 'live' | 'simulated';
 				candles: CandlePoint[];
 			};
-			if (symbol === store.selectedSymbol && tf === store.timeframe) {
+			if (mint === store.selectedMint && tf === store.timeframe) {
 				rawCandles = payload.candles;
 				latestCandle = payload.candles[payload.candles.length - 1] ?? null;
 				chartSource = payload.source;
@@ -213,10 +215,11 @@
 	// Reload candles whenever token, timeframe, or initial live price anchor changes significantly
 	$effect(() => {
 		if (!chartReady) return;
-		const sym = store.selectedSymbol;
+		const mint = store.selectedMint;
+		const symbol = store.selectedToken.symbol;
 		const tf = store.timeframe;
 		const livePrice = store.selectedToken.price;
-		const key = `${sym}:${tf}`;
+		const key = `${mint}:${tf}`;
 		const drifted =
 			lastLoadedKey === key &&
 			lastLoadedPrice > 0 &&
@@ -226,7 +229,7 @@
 			lastLoadedKey = key;
 			lastLoadedPrice = livePrice;
 			untrack(() => {
-				loadCandles(sym, tf, livePrice);
+				void loadCandles(mint, symbol, tf, livePrice);
 			});
 		}
 	});
@@ -401,7 +404,7 @@
 			<div class="absolute inset-0 z-20 flex items-center justify-center bg-[#070b11]/60 backdrop-blur-[1px]">
 				<div class="flex items-center gap-2 text-xs text-slate-400">
 					<span class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-purple-500 border-t-transparent"></span>
-					<span>Loading {store.selectedSymbol} chart...</span>
+					<span>Loading {store.selectedToken.symbol} chart...</span>
 				</div>
 			</div>
 		{/if}

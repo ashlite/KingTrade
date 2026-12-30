@@ -7,7 +7,7 @@
 
 	let copied = $state(false);
 	let token = $derived(store.selectedToken);
-	let isFav = $derived(store.favorites.includes(token.symbol));
+	let isFav = $derived(store.favorites.includes(token.mint));
 	let isUp = $derived(token.change24h >= 0);
 
 	async function copyMint() {
@@ -70,7 +70,7 @@
 			</div>
 
 			<button
-				onclick={() => store.toggleFavorite(token.symbol)}
+				onclick={() => store.toggleFavorite(token.mint)}
 				aria-label="Toggle {token.symbol} in the watchlist"
 				class="hidden cursor-pointer rounded-md p-1.5 transition hover:bg-slate-800 sm:flex {isFav
 					? 'text-amber-400'

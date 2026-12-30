@@ -39,6 +39,7 @@ import { formatPrice, formatUsdc } from '#lib/market.ts';
 import { apiFetch, readApiError } from '#lib/api.ts';
 import { CloudStateSync } from '#lib/cloudState.svelte.ts';
 import { authStore } from '#lib/auth.svelte.ts';
+import { debateRunToPositionDecision } from '#lib/trading/legacy.ts';
 
 const AGENT_STORAGE_KEY = 'king-trade-agent-v1';
 const VALID_ROUTING_PRESETS: RoutingPreset[] = ['economy', 'balanced', 'pro', 'custom'];
@@ -691,7 +692,8 @@ class AgentStore {
 						break;
 					}
 					if (this.getAutoDiscoveryBlockReason()) break;
-					if ((store.holdings[candidate.symbol]?.amount ?? 0) > 0) continue;
+					const candidateToken = store.tokenForSymbol(candidate.symbol);
+					if (candidateToken && store.openPositionForMint(candidateToken.mint)) continue;
 					if (
 						this.debateRuns.some(
 							(run) =>
@@ -833,7 +835,7 @@ class AgentStore {
 		if (!sig || this.analyzingSignalId === signalId) return false;
 		this.analyzingSignalId = signalId;
 		try {
-			const token = store.tokenBySymbol.get(sig.symbol);
+			const token = store.tokenForSymbol(sig.symbol);
 			const res = await apiFetch('/api/agent/whale-analyze', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
@@ -1089,7 +1091,7 @@ class AgentStore {
 		symbol: string,
 		trigger?: DebateRun['trigger']
 	): Promise<DebateRun | null> {
-		const token = store.tokens.find((t) => t.symbol === symbol) ?? store.selectedToken;
+		const token = store.tokenForSymbol(symbol) ?? store.selectedToken;
 		this.debating = true;
 		try {
 			const res = await apiFetch('/api/agent/debate-trade', {
@@ -1158,8 +1160,13 @@ class AgentStore {
 	executeDebateRun(runId: string): boolean {
 		const run = this.debateRuns.find((r) => r.runId === runId);
 		if (!run || !run.guardrails.passed || run.decision.action === 'HOLD') return false;
+		const token = store.tokenForSymbol(run.symbol);
+		if (!token) {
+			store.addToast('error', 'Token not found', `No market token matches ${run.symbol}.`);
+			return false;
+		}
 
-		let ok = false;
+		let result: ReturnType<typeof store.executeMarketOrder>;
 		let usdcSize = 0;
 
 		if (run.decision.action === 'BUY') {
@@ -1167,23 +1174,42 @@ class AgentStore {
 				store.usdcBalance,
 				Math.max(25, (store.totalEquityUsdc * run.decision.allocationPct) / 100)
 			);
-			ok = store.executeMarketOrder(run.symbol, 'buy', Number(usdcSize.toFixed(2)), run.decision.slippagePct, 'fast');
+			const decision = debateRunToPositionDecision(run, 'entry', Date.now());
+			result = store.executeMarketOrder(
+				token.mint,
+				'buy',
+				Number(usdcSize.toFixed(2)),
+				run.decision.slippagePct,
+				'fast',
+				{ decision, actor: 'agent' }
+			);
 		} else {
-			const qty = store.holdings[run.symbol]?.amount ?? 0;
+			const qty = store.availableAmount(token.mint);
 			if (qty <= 0) {
 				store.addToast('error', `There is no ${run.symbol} position to sell`);
 				return false;
 			}
-			ok = store.executeMarketOrder(run.symbol, 'sell', qty, run.decision.slippagePct, 'fast');
+			const decision = debateRunToPositionDecision(run, 'exit', Date.now());
+			result = store.executeMarketOrder(
+				token.mint,
+				'sell',
+				qty,
+				run.decision.slippagePct,
+				'fast',
+				{ decision, actor: 'agent' }
+			);
 		}
 
-		if (ok) {
+		if (result.ok) {
+			const positionId = result.positionId;
 			this.debateRuns = this.debateRuns.map((r) =>
-				r.runId === runId ? { ...r, executionStatus: 'executed', executedUsdc: usdcSize } : r
+				r.runId === runId
+					? { ...r, executionStatus: 'executed', executedUsdc: usdcSize, positionId }
+					: r
 			);
 			this.save();
 		}
-		return ok;
+		return result.ok;
 	}
 
 	dismissDebateRun(runId: string) {

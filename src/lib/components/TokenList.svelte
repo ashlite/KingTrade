@@ -30,7 +30,7 @@
 		return store.tokens
 			.filter((token) => {
 				if (category === 'FAV') {
-					if (!store.favorites.includes(token.symbol)) return false;
+					if (!store.favorites.includes(token.mint)) return false;
 				} else if (category !== 'ALL' && token.category !== category) {
 					return false;
 				}
@@ -63,7 +63,7 @@
 	}
 
 	function handlePick(token: SolanaToken) {
-		store.selectToken(token.symbol);
+		store.selectMint(token.mint);
 		onSelect?.();
 	}
 </script>
@@ -129,8 +129,8 @@
 				title="{token.symbol} — {token.name}"
 				onclick={() => handlePick(token)}
 				onkeydown={(e) => e.key === 'Enter' && handlePick(token)}
-				class="group relative grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-slate-800/40 px-3 py-2.5 transition {token.symbol ===
-				store.selectedSymbol
+				class="group relative grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-slate-800/40 px-3 py-2.5 transition {token.mint ===
+				store.selectedMint
 					? 'bg-[#121a26]'
 					: 'hover:bg-[#0f1621]'} {token.lastDirection === 'up'
 					? 'animate-flash-up'
@@ -138,7 +138,7 @@
 						? 'animate-flash-down'
 						: ''}"
 			>
-				{#if token.symbol === store.selectedSymbol}
+				{#if token.mint === store.selectedMint}
 					<span class="solana-gradient-bg absolute top-0 left-0 h-full w-0.5"></span>
 				{/if}
 
@@ -147,16 +147,16 @@
 						type="button"
 						onclick={(e) => {
 							e.stopPropagation();
-							store.toggleFavorite(token.symbol);
+							store.toggleFavorite(token.mint);
 						}}
 						aria-label="Toggle {token.symbol} in the watchlist"
-						class="shrink-0 cursor-pointer p-0.5 transition {store.favorites.includes(token.symbol)
+						class="shrink-0 cursor-pointer p-0.5 transition {store.favorites.includes(token.mint)
 							? 'text-amber-400'
 							: 'text-slate-700 hover:text-slate-400'}"
 					>
 						<Star
 							class="h-3 w-3"
-							fill={store.favorites.includes(token.symbol) ? 'currentColor' : 'none'}
+							fill={store.favorites.includes(token.mint) ? 'currentColor' : 'none'}
 						/>
 					</button>
 

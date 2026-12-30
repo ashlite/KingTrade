@@ -76,37 +76,6 @@ export interface TradeTapeEntry {
 	time: number; // Unix ms
 }
 
-export interface Holding {
-	symbol: string;
-	amount: number;
-	avgEntry: number;
-}
-
-export interface OpenOrder {
-	id: string;
-	symbol: string;
-	side: OrderSide;
-	triggerPrice: number;
-	tokenAmount: number;
-	usdcValue: number;
-	createdAt: number;
-	slippagePct: number;
-}
-
-export interface ExecutedTrade {
-	id: string;
-	symbol: string;
-	side: OrderSide;
-	orderType: OrderType;
-	price: number;
-	tokenAmount: number;
-	usdcValue: number;
-	feeUsdc: number;
-	realizedPnl?: number;
-	timestamp: number;
-	txSignature: string;
-}
-
 export interface WalletState {
 	connected: boolean;
 	mode: 'paper' | 'wallet';

@@ -99,7 +99,7 @@
 	onMount(() => {
 		store.init();
 		agentStore.init();
-		debateSymbol = store.selectedSymbol;
+		debateSymbol = store.selectedToken.symbol;
 	});
 </script>
 

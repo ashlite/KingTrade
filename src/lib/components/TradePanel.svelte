@@ -1,20 +1,25 @@
 <script lang="ts">
 	import { SlidersHorizontal, Zap, ArrowDownUp, Bot } from '@lucide/svelte';
 	import { store, PRIORITY_FEES, SWAP_FEE_RATE } from '#lib/store.svelte.ts';
+	import { agentStore } from '#lib/agent/store.svelte.ts';
+	import { debateRunToPositionDecision } from '#lib/trading/legacy.ts';
 	import { formatPrice, formatPriceRaw, formatQty, formatUsdc } from '#lib/market.ts';
 	import type { OrderSide, OrderType, PriorityTier } from '#lib/types.ts';
+	import type { DebateRun } from '#lib/agent/types.ts';
+	import type { PositionDecision } from '#lib/trading/types.ts';
 
 	let side = $state<OrderSide>('buy');
 	let orderType = $state<OrderType>('market');
 	let amountInput = $state('250');
 	let limitPrice = $state('');
+	let tradeNote = $state('');
 	let slippagePct = $state(0.5);
 	let priority = $state<PriorityTier>('fast');
 	let showSettings = $state(false);
-	let lastTokenSymbol = '';
+	let lastTokenMint = '';
 
 	let token = $derived(store.selectedToken);
-	let holdingQty = $derived(store.holdings[token.symbol]?.amount ?? 0);
+	let holdingQty = $derived(store.availableAmount(token.mint));
 	let availableBalance = $derived(side === 'buy' ? store.usdcBalance : holdingQty);
 
 	let numericAmount = $derived(Math.max(0, Number(amountInput) || 0));
@@ -45,12 +50,23 @@
 	});
 
 	$effect(() => {
-		if (store.selectedSymbol !== lastTokenSymbol) {
-			lastTokenSymbol = store.selectedSymbol;
+		if (store.selectedMint !== lastTokenMint) {
+			lastTokenMint = store.selectedMint;
 			limitPrice = formatPriceRaw(store.selectedToken.price);
 			amountInput = side === 'buy' ? '250' : '';
+			tradeNote = '';
 		}
 	});
+
+	function pendingDebate(symbol: string): DebateRun | undefined {
+		const now = Date.now();
+		return agentStore.debateRuns.find(
+			(run) =>
+				run.symbol === symbol &&
+				run.executionStatus === 'pending' &&
+				now - run.timestamp < 86_400_000
+		);
+	}
 
 	function switchSide(next: OrderSide) {
 		side = next;
@@ -68,15 +84,44 @@
 
 	function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
+		const note = tradeNote.trim() || undefined;
+		const pendingRun = pendingDebate(token.symbol);
 		if (orderType === 'market') {
-			const ok = store.executeMarketOrder(token.symbol, side, numericAmount, slippagePct, priority);
-			if (ok && side === 'sell') {
-				amountInput = '';
+			// Manual trades link to a pending debate run from the last 24 hours.
+			const result = store.executeMarketOrder(
+				token.mint,
+				side,
+				numericAmount,
+				slippagePct,
+				priority,
+				{ note, decisionId: pendingRun?.runId }
+			);
+			if (result.ok) {
+				tradeNote = '';
+				if (side === 'sell') amountInput = '';
 			}
 		} else {
 			const trigger = Number(limitPrice) || token.price;
-			const ok = store.placeLimitOrder(token.symbol, side, trigger, numericAmount, slippagePct);
-			if (ok) {
+			// A limit order placed after a debate carries the full decision record.
+			let decision: PositionDecision | undefined;
+			if (pendingRun) {
+				decision = debateRunToPositionDecision(
+					pendingRun,
+					side === 'buy' ? 'entry' : 'exit',
+					Date.now(),
+					note
+				);
+			}
+			const result = store.placeLimitOrder(
+				token.mint,
+				side,
+				trigger,
+				numericAmount,
+				slippagePct,
+				{ note, decision }
+			);
+			if (result.ok) {
+				tradeNote = '';
 				amountInput = side === 'buy' ? '250' : '';
 			}
 		}
@@ -249,6 +294,21 @@
 					{pct === 1 ? 'MAX' : `${pct * 100}%`}
 				</button>
 			{/each}
+		</div>
+
+		<!-- Optional Trade Note -->
+		<div class="rounded-lg border border-slate-800 bg-[#06090e] px-3 py-2 transition focus-within:border-purple-500/60">
+			<div class="mb-1 flex items-center justify-between text-[10px] text-slate-500">
+				<span>Trade note (optional)</span>
+				<span>{side === 'buy' ? 'Why you are entering' : 'Why you are selling'}</span>
+			</div>
+			<textarea
+				bind:value={tradeNote}
+				rows="2"
+				maxlength="280"
+				placeholder="Add context for your trade..."
+				class="w-full resize-none bg-transparent text-[11px] leading-relaxed text-slate-200 outline-none placeholder:text-slate-600"
+			></textarea>
 		</div>
 
 		<!-- Output Estimate -->
