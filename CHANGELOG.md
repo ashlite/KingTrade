@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [3.0.2] - 2026-12-31
+
+### Fixed
+
+- AI Trading Team header layout with a long market summary: the controls row now uses a shrinkable middle column, the execution-mode buttons stay on one line, and the long summary is truncated with a tooltip instead of stretching the grid.
+
 ## [3.0.1] - 2026-12-31
 
 Documentation sync
