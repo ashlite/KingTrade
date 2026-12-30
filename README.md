@@ -1,180 +1,177 @@
-# King Trade — Terminal Trading Solana
+# King Trade — Solana Trading Terminal
 
-**Versi:** `1.5.1` (Semantic Versioning) — riwayat lengkap ada di [CHANGELOG.md](CHANGELOG.md) dan di modal **Versi & Changelog** dalam aplikasi.
+**Version:** `1.6.0` (Semantic Versioning) — the full history is in [CHANGELOG.md](CHANGELOG.md) and in the in-app **Version & Changelog** modal.
 
-Aplikasi web terminal trading ekosistem **Solana** dalam **Mode Paper Trading**, dibangun dengan **Bun**, **SvelteKit 3 (Svelte 5 Runes)**, **Tailwind CSS v4**, dan **TradingView Lightweight Charts v5**. Aplikasi **tertutup untuk umum**: seluruh halaman dan API berada di balik login **Firebase Authentication** dan persetujuan **Admin Master** yang datanya tersimpan di **Cloud Firestore**.
+King Trade is a web trading terminal for the **Solana** ecosystem in **Paper Trading Mode**, built with **Bun**, **SvelteKit 3 (Svelte 5 runes)**, **Tailwind CSS v4** and **TradingView Lightweight Charts v5**. The app is **closed to the public**: every page and API sits behind **Firebase Authentication** sign-in and **Master Admin** approval, with user data stored in **Cloud Firestore**.
 
-## Dokumentasi
+> **Product direction — the overhaul (in progress):** the product is moving to (1) **English** everywhere, (2) a **portfolio dashboard as the home page** that tracks paper-wallet performance and transactions, shows the decision and discussion behind every position, lets the user rate each **closed** position (1–5 stars + comment, with the rating date), and allows deposits and withdrawals of up to 10,000 USDC, (3) a **position-first terminal**, and (4) an **AI Trading Team** of six agents in which only the Supervisor executes orders. The requirements are in [docs/PRD.md](docs/PRD.md), the work plan is in [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md), and the team design is in [docs/AI_TEAM.md](docs/AI_TEAM.md). Until the English migration ships, the **interface** still shows Indonesian labels; the documentation is already in English.
 
-- [CHANGELOG.md](CHANGELOG.md) — daftar changelog & versi rilis (format Keep a Changelog).
-- [Panduan Autentikasi Firebase, Approval & Limit AI](docs/AUTH_FIREBASE.md) — setup Firebase project, Authentication, Firestore, service account, env, alur Admin Master, limit kuota AI, endpoint, dan troubleshooting.
-- [Panduan Git, Konvensi Commit, Rilis & Changelog](docs/GIT_WORKFLOW.md) — aturan commit message, branching, Semantic Versioning, release tag, dan kewajiban memperbarui changelog setiap perubahan.
-- [Product Requirements Document (PRD)](docs/PRD.md) — visi produk, fitur utama, batasan, dan roadmap.
-- [Dokumentasi Arsitektur](docs/ARCHITECTURE.md) — struktur proyek, alur data, API internal, manajemen state, dan catatan teknis.
-- [Desain Agentic Auto-Trader (Multi-Agen & OpenRouter)](docs/AI_AGENT.md) — pemindai peluang berkala, Whale Scrapper (100 wallet top / 3 hari + webhook trading), analisa wallet, diskusi Bull/Bear/Chair, introspeksi & revisi mingguan (Playbook berversi), guardrails risiko, dan pemilihan model OpenRouter untuk 10 modul AI.
+## Documentation
 
-## Fitur Utama
+- [CHANGELOG.md](CHANGELOG.md) — changelog and release history (Keep a Changelog format; generated at release time).
+- [Firebase Authentication, Approval & AI Limits guide](docs/AUTH_FIREBASE.md) — Firebase project setup, Authentication, Firestore, service account, environment, the Master Admin flow, the AI quota, endpoints and troubleshooting.
+- [Git guide: commit conventions, releases & changelog](docs/GIT_WORKFLOW.md) — commit message rules, branching, Semantic Versioning, release tags and the changelog obligation for every change.
+- [Product Requirements Document (PRD)](docs/PRD.md) — product vision, the overhaul requirements (`LANG`, `DASH`, `TERM`, `TEAM`), carried-over capabilities and roadmap.
+- [Architecture documentation](docs/ARCHITECTURE.md) — project structure, data flow, internal APIs, state management, technical notes and the target architecture.
+- [AI Trading Team design](docs/AI_TEAM.md) — target design of the AI system: six agents (Supervisor, Hunter, Researcher, Analyst, Advocate, Coach), of which only the Supervisor executes orders; pipelines, hard filters, the playbook and its rules, data sources and the keys they need, state and the new agent page. Not yet implemented.
+- [AI Agent design — current system](docs/AI_AGENT.md) — the ten-module design (opportunity scanner, Whale Scrapper, Bull/Bear/Chair debate, weekly retrospective, per-module model routing) that is implemented in v1.6.0. Superseded by the AI Trading Team design.
+- [Development plan](docs/DEVELOPMENT_PLAN.md) — phases, tasks, data model, migrations, risks and acceptance criteria for the overhaul.
 
-- **Autentikasi Firebase & Akses Tertutup** — login email/kata sandi, Google, dan reset kata sandi. Pengguna baru berstatus *menunggu persetujuan*; hanya pengguna `approved` yang dapat mengakses Terminal, AI Trading Room, dan API.
-- **Admin Master & Panel Admin (`/admin`)** — pengguna pertama otomatis menjadi Admin Master: menyetujui/menangguhkan pengguna, mencari & memfilter pengguna, memantau pemakaian AI harian, serta mengatur **limit kuota AI** (`dailyAiRuns`, `dailyAiCostUsd`) per pengguna.
-- **Pasar Solana Lengkap** — ±1.500+ koin Solana dari Jupiter Token API v2 (cache 60 detik) lengkap dengan harga, perubahan 24 jam, volume, likuiditas, dan market cap; selalu diurutkan berdasarkan market cap terbesar per kategori (Semua, Favorit, L1, DeFi, Meme, Oracle, Stable, Lainnya), pencarian simbol/nama/mint, favorit, dan daftar bertahap tanpa mini sparkline.
-- **Grafik Candlestick Real-Time** dengan timeframe `1m`–`1H`, histogram volume, indikator `MA(7/25)`, dan OHLCV readout.
-- **Trade Panel (Market & Limit)** dengan pengaturan slippage, biaya prioritas (`Normal`, `Cepat`, `Turbo`), dan estimasi output.
-- **Order Book & Transaksi Terbaru** dengan klik harga untuk mengisi form Limit Order.
-- **Portofolio Paper Trading** (`10,000 USDC`, `12.5 SOL`, `850 JUP`) lengkap dengan Unrealized/Realized PnL, Order Terbuka, Riwayat, dan tombol `Reset Demo`.
-- **Sinkronisasi Cloud per Pengguna (Cloud Firestore)** — favorit, pair aktif, timeframe, portofolio paper, order/riwayat trading, routing model (termasuk konfigurasi kustom), preset, guardrails, otomasi, whale watchlist, playbook, dan riwayat AI agent tersimpan di Firestore `users/{uid}/appState/{trading|agent}` sehingga tetap sama saat berpindah perangkat. `localStorage` hanya berfungsi sebagai cache offline per-uid; status sinkron & tombol sinkron manual ada di menu akun TopNav.
-- **Modal Dompet Solana** mendukung mode Paper Trading serta deteksi ekstensi Phantom, Solflare, dan Backpack.
-- **AI Trading Room (`/agent`)** - 10 modul agen OpenRouter: pemindai peluang berkala saat Auto-Trader aktif (intensitas dapat diatur), Whale Scrapper yang mencari & memperbarui posisi 100 wallet top setiap 3 hari beserta webhook notifikasi trading wallet (Helius), analisa wallet, debat Bull/Bear/Chair, guardrails risiko, auto-paper trading, dan introspeksi mingguan dengan Playbook berversi. Setiap aksi AI dihitung terhadap kuota harian pengguna.
-- **Otomasi Server (Cron)** — seluruh operasi otomatis (discovery & auto-debate/auto-paper, Whale Scrapper, pemrosesan sinyal webhook whale, order limit paper, review mingguan) dijalankan **di server** oleh scheduler internal ala cron (aktif default) dan/atau endpoint `GET/POST /api/cron/automation` ber-secret (`CRON_SECRET`), sehingga tetap berjalan tanpa membuka webapp di browser. State hasil otomasi disimpan ke Firestore dan ditarik UI lewat sinkronisasi cloud.
-- **Versi & Changelog di Aplikasi** — badge versi di navigasi atas membuka modal riwayat rilis di halaman Terminal maupun AI Agent.
+## Main Features (v1.6.0)
 
-## Autentikasi Firebase & Kontrol Akses
+- **Firebase Authentication & closed access** — email/password, Google and password reset sign-in. New users start as *pending approval*; only `approved` users can use the Terminal, the AI Trading Room and the API.
+- **Master Admin & admin panel (`/admin`)** — the first user automatically becomes Master Admin and can approve/suspend users, search and filter users, monitor daily AI usage and set **AI quota limits** (`dailyAiRuns`, `dailyAiCostUsd`) per user.
+- **Full Solana market** — ±1,500+ Solana coins from the Jupiter Token API v2 (60-second cache) with price, 24-hour change, volume, liquidity and market cap; always sorted by market cap per category (All, Watchlist, L1, DeFi, Meme, Oracle, Stable, Other); search by symbol/name/mint; favorites; incremental rendering.
+- **Real-time candlestick chart** with `1m`–`1d` timeframes, a volume histogram, `MA(7/25)` indicators and an OHLCV readout.
+- **Trade panel (market & limit)** with slippage settings, priority fee (`Normal`, `Fast`, `Turbo`) and output estimates.
+- **Order book & recent trades** — click a price to fill the limit-order form.
+- **Paper trading portfolio** (`10,000 USDC`, `12.5 SOL`, `850 JUP`) with unrealized/realized PnL, open orders, history and a `Reset Demo` button.
+- **Per-user cloud sync (Cloud Firestore)** — favorites, active pair, timeframe, paper portfolio, orders/history, model routing (including custom configuration), presets, guardrails, automation, whale watchlist, playbook and AI agent history are stored in Firestore `users/{uid}/appState/{trading|agent}` and therefore follow the user across devices. `localStorage` is only an offline cache per UID; the sync status and a manual sync button are in the TopNav account menu.
+- **Solana wallet modal** supporting Paper Trading mode and detecting the Phantom, Solflare and Backpack extensions.
+- **AI Trading Room (`/agent`)** — 10 OpenRouter agent modules: scheduled opportunity scanning while the Auto-Trader is on (configurable intensity), a Whale Scrapper that finds and refreshes the positions of the top 100 wallets every 3 days plus a trade-notification webhook (Helius), wallet analysis, the Bull/Bear/Chair debate, risk guardrails, auto paper trading and weekly introspection with a versioned playbook. Every AI action counts against the user's daily quota.
+- **Server automation (cron)** — every automatic operation (discovery and auto-debate/auto-paper trading, the Whale Scrapper, whale webhook signal processing, limit-order fills, weekly reviews) runs **on the server** through the internal cron-like scheduler (on by default) and/or the secret-protected `GET/POST /api/cron/automation` endpoint (`CRON_SECRET`), so it keeps running without the web app being open. The resulting state is stored in Firestore and pulled by the UI through cloud sync.
+- **In-app version & changelog** — the version badge in the top navigation opens the release history modal on the Terminal and the AI Agent page.
 
-Aplikasi **wajib** terhubung ke Firebase Authentication + Cloud Firestore sebelum dapat digunakan. Ringkasan alurnya:
+## Firebase Authentication & Access Control
 
-1. Browser login via Firebase Web SDK (email/kata sandi, Google, atau reset kata sandi) lalu mengirim **ID token** ke server.
-2. Server memverifikasi ID token (JWKS Google via `jose`) dan membaca/menulis Firestore melalui **service account** (REST API) — browser tidak pernah mengakses Firestore langsung (`firestore.rules` menolak semua akses klien).
-3. **Pengguna pertama** yang login otomatis menjadi **Admin Master** (bootstrap atomik di `meta/bootstrap`). Pengguna berikutnya dibuat dengan status `pending` + limit default `20 aksi AI/hari` & `$0.50/hari`.
-4. Admin Master menyetujui/menangguhkan pengguna dan mengatur limit di **`/admin`**. Kuota AI ditegakkan di server (reset 00:00 WIB) pada endpoint scan, analisa wallet, debat trade, dan review mingguan; jika habis server membalas `429` (`AI_RUN_LIMIT` / `AI_COST_LIMIT`).
-5. Seluruh endpoint `/api/*` kecuali `/api/health` dan `/api/auth/*` diproteksi di `src/hooks.server.ts`. Pengguna `pending`/`suspended` ditolak `403`.
+The app **must** be connected to Firebase Authentication + Cloud Firestore before it can be used. The flow in short:
 
-### Environment yang Diperlukan
+1. The browser signs in through the Firebase Web SDK (email/password, Google or password reset) and sends an **ID token** to the server.
+2. The server verifies the ID token (Google JWKS via `jose`) and reads/writes Firestore through a **service account** (REST API) — the browser never talks to Firestore directly (`firestore.rules` denies all client access).
+3. The **first user** to sign in automatically becomes the **Master Admin** (atomic bootstrap on `meta/bootstrap`). Every later user is created as `pending` with the default limits of `20` AI actions/day and `$0.50`/day.
+4. The Master Admin approves/suspends users and edits limits in **`/admin`**. The AI quota is enforced on the server (reset at 00:00 WIB) on the scan, wallet-analysis, debate and weekly-review endpoints; when exhausted the server answers `429` (`AI_RUN_LIMIT` / `AI_COST_LIMIT`).
+5. Every `/api/*` endpoint except `/api/health` and `/api/auth/*` is protected in `src/hooks.server.ts` (the cron and webhook endpoints verify their own secret). `pending`/`suspended` users are rejected with `403`.
 
-Salin `.env.example` → `.env` lalu isi:
+### Required Environment
 
-| Variabel | Sifat | Keterangan |
+Copy `.env.example` → `.env` and fill in:
+
+| Variable | Kind | Description |
 | --- | --- | --- |
-| `PUBLIC_FIREBASE_API_KEY`, `PUBLIC_FIREBASE_AUTH_DOMAIN`, `PUBLIC_FIREBASE_PROJECT_ID`, `PUBLIC_FIREBASE_APP_ID` | Publik (runtime) | Konfigurasi Firebase Web App. Dibaca saat runtime — cukup restart server setelah diubah. |
-| `FIREBASE_SERVICE_ACCOUNT_JSON` **atau** `FIREBASE_SERVICE_ACCOUNT_BASE64` **atau** `FIREBASE_PROJECT_ID` + `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY` | Rahasia server | Kredensial service account untuk verifikasi ID token & akses Firestore. Jangan pernah di-commit. |
-| `OPENROUTER_API_KEY`, `OPENROUTER_SITE_URL`, `OPENROUTER_APP_NAME` | Opsional | Inferensi LLM live di AI Trading Room (tanpa ini → mode simulasi deterministik). |
-| `SOLANA_RPC_URL` | Opsional | URL RPC Solana lengkap untuk data on-chain live analisa wallet. |
-| `HELIUS_API_KEY`, `WHALE_WEBHOOK_SECRET`, `PUBLIC_APP_URL` | Opsional | Integrasi Whale Scrapper: mendaftarkan/memperbarui webhook Helius untuk 100 wallet top ke `PUBLIC_APP_URL/api/webhooks/whale` dan memverifikasi secret notifikasi trading wallet. Tanpa ini Whale Scrapper tetap berjalan dalam mode simulasi tanpa webhook. |
-| `CRON_SECRET` | Rahasia server (opsional) | Secret untuk memicu cron eksternal `GET/POST /api/cron/automation` (`Authorization: Bearer <secret>`, `x-cron-secret`, atau `?secret=`). Scheduler internal tetap berjalan tanpa ini. |
-| `AUTOMATION_SCHEDULER_ENABLED` | Opsional | Default `true`. Set `false` bila ingin mematikan scheduler internal dan hanya mengandalkan cron eksternal. |
-| `AUTOMATION_TICK_SECONDS` | Opsional | Interval tick scheduler internal dalam detik (10–3600, default `60`). |
+| `PUBLIC_FIREBASE_API_KEY`, `PUBLIC_FIREBASE_AUTH_DOMAIN`, `PUBLIC_FIREBASE_PROJECT_ID`, `PUBLIC_FIREBASE_APP_ID` | Public (runtime) | Firebase web app configuration. Read at runtime — a server restart is enough after changing them. |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` **or** `FIREBASE_SERVICE_ACCOUNT_BASE64` **or** `FIREBASE_PROJECT_ID` + `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY` | Server secret | Service-account credentials for ID token verification and Firestore access. Never commit them. |
+| `OPENROUTER_API_KEY`, `OPENROUTER_SITE_URL`, `OPENROUTER_APP_NAME` | Optional | Live LLM inference in the AI Trading Room (without them → deterministic simulation mode). |
+| `SOLANA_RPC_URL` | Optional | Full Solana RPC URL for live on-chain wallet analysis. |
+| `HELIUS_API_KEY`, `WHALE_WEBHOOK_SECRET`, `PUBLIC_APP_URL` | Optional | Whale Scrapper integration: registers/updates a Helius webhook for the top 100 wallets pointing to `PUBLIC_APP_URL/api/webhooks/whale` and verifies the trade-notification secret. Without them the Whale Scrapper still runs in simulation mode without a webhook. |
+| `CRON_SECRET` | Server secret (optional) | Secret for the external cron trigger `GET/POST /api/cron/automation` (`Authorization: Bearer <secret>`, `x-cron-secret` or `?secret=`). The internal scheduler runs without it. |
+| `AUTOMATION_SCHEDULER_ENABLED` | Optional | Default `true`. Set `false` to disable the internal scheduler and rely on the external cron only. |
+| `AUTOMATION_TICK_SECONDS` | Optional | Internal scheduler tick interval in seconds (10–3600, default `60`). |
 
-Jika env Firebase belum lengkap, aplikasi menampilkan layar panduan setup dan **tidak membuka akses data**. Panduan langkah demi langkah (membuat project, mengaktifkan provider, Firestore rules, service account, membuat `.env` satu baris/base64, troubleshooting) ada di **[docs/AUTH_FIREBASE.md](docs/AUTH_FIREBASE.md)**.
+When the Firebase environment is incomplete, the app shows a setup guide screen and **does not expose any data**. The step-by-step guide (creating the project, enabling providers, Firestore rules, the service account, writing `.env`, troubleshooting) is in **[docs/AUTH_FIREBASE.md](docs/AUTH_FIREBASE.md)**.
 
-## Versi & Changelog di Aplikasi
-
-- **Versi aplikasi** dibaca dari `package.json` (`version`) dan ditampilkan sebagai badge `v1.5.1` di `TopNav` (halaman `/`, `/agent`, `/admin`), pada layar login, dan di footer Panel Admin. Klik badge tersebut untuk membuka modal **Versi & Changelog**.
-- **Modal Versi & Changelog** tersedia di semua layar (termasuk sebelum login) dan menampilkan versi aktif, tanggal rilis terbaru, ringkasan rilis, serta daftar perubahan per kategori: `Ditambahkan`, `Diubah`, `Usang`, `Dihapus`, `Diperbaiki`, dan `Keamanan`.
-- **Sumber data tunggal:** `src/lib/changelog.json`. File ini dipakai oleh modal aplikasi dan oleh skrip rilis untuk membuat ulang [CHANGELOG.md](CHANGELOG.md).
-- **Setiap perubahan wajib dicatat** di bagian `Unreleased` pada `src/lib/changelog.json`. Saat rilis, `bun run release <patch|minor|major>` memindahkan entri tersebut menjadi versi baru, memperbarui `package.json`, membuat ulang `CHANGELOG.md`, membuat commit `chore(release): rilis vX.Y.Z`, dan annotated tag `vX.Y.Z`.
-
-## Git & Rilis
-
-Repositori memakai **Conventional Commits**, **Semantic Versioning**, dan **Keep a Changelog**; detail lengkap ada di [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md).
+## Running the Project (Bun)
 
 ```bash
-# Sekali per clone: aktifkan hook validasi commit & template pesan
-git config core.hooksPath .githooks
-git config commit.template .gitmessage
-
-# Format commit wajib: <tipe>(<scope>): <deskripsi>
-# Contoh: feat(auth): tambahkan login Firebase dan gerbang approval
-```
-
-| Tipe commit | Kapan dipakai |
-| --- | --- |
-| `feat` | Fitur baru |
-| `fix` | Perbaikan bug |
-| `docs` | Dokumentasi saja |
-| `style` / `refactor` / `perf` | Format, restrukturisasi, atau optimasi tanpa fitur baru |
-| `test` / `build` / `ci` | Pengujian, build/dependensi, pipeline CI |
-| `chore` | Tooling, konfigurasi, pekerjaan rutin |
-| `revert` | Membatalkan commit sebelumnya |
-
-Perubahan breaking ditandai `!` pada header dan footer `BREAKING CHANGE: ...`. Hook `.githooks/commit-msg` menolak pesan commit yang tidak sesuai format.
-
-### Merilis Versi Baru
-
-```bash
-# 1. Pastikan branch main & working tree bersih
-git switch main
-git status
-
-# 2. Pastikan [Unreleased] di src/lib/changelog.json sudah berisi perubahan
-#    (opsional) isi "title" dengan ringkasan rilis
-
-# 3. Jalankan rilis: bump versi, regenerate CHANGELOG.md, check + build,
-#    commit "chore(release): rilis vX.Y.Z", dan annotated tag "vX.Y.Z"
-bun run release patch    # atau: minor | major | versi eksplisit (mis. 1.2.0)
-
-# 4. Push commit beserta tag
-git push origin main --follow-tags
-```
-
-Opsi tambahan: `bun run release minor --dry-run` (simulasi tanpa mengubah file/Git), `bun run release patch --no-verify` (lewati `check` + `build`, hanya darurat), dan `bun run release --help`.
-
-## Menjalankan Proyek (Bun)
-
-```bash
-# Instal dependensi
+# Install dependencies
 bun install
 
-# Siapkan environment (wajib untuk Firebase; lihat docs/AUTH_FIREBASE.md)
+# Prepare the environment (required for Firebase; see docs/AUTH_FIREBASE.md)
 cp .env.example .env
-# edit .env → isi PUBLIC_FIREBASE_* dan FIREBASE_SERVICE_ACCOUNT_JSON
+# edit .env → fill in PUBLIC_FIREBASE_* and FIREBASE_SERVICE_ACCOUNT_JSON
 
-# Jalankan server development
+# Start the development server
 bun run dev -- --port 5173
 
-# Cek tipe & diagnostik Svelte
+# Type check & Svelte diagnostics
 bun run check
 
-# Buat ulang CHANGELOG.md dari src/lib/changelog.json (tanpa rilis)
+# Regenerate CHANGELOG.md from src/lib/changelog.json (without releasing)
 bun -e "import { readFileSync, writeFileSync } from 'node:fs'; import { renderChangelog } from './scripts/release.ts'; writeFileSync('CHANGELOG.md', renderChangelog(JSON.parse(readFileSync('src/lib/changelog.json', 'utf8'))));"
 
-# Build produksi (@sveltejs/adapter-bun)
+# Production build (@sveltejs/adapter-bun)
 bun run build
 
-# Pratinjau build produksi
+# Preview the production build
 bun run preview
 ```
 
-## Otomasi Server (Cron Job)
+## Server Automation (Cron Job)
 
-Aplikasi ini tidak perlu dibuka di browser agar otomasi berjalan. Saat proses server start, hook `init` (`src/hooks.server.ts`) menyalakan scheduler internal yang mengecek state pengguna approved setiap `AUTOMATION_TICK_SECONDS` (default 60 detik):
+The web app does not need to be open for the automation to run. On server start, the `init` hook (`src/hooks.server.ts`) starts the internal scheduler, which checks the state of approved users every `AUTOMATION_TICK_SECONDS` (default 60 seconds):
 
-- **Auto-Discovery & Auto-Debate/Auto-Paper** saat Auto-Trader ON dan `dailyScanEnabled` (slot posisi, kuota AI, budget LLM, dan guardrails tetap ditegakkan).
-- **Whale Scrapper** otomatis tiap 3 hari + sinkronisasi webhook Helius.
-- **Inbox webhook whale** diproses server: analisa `smart_money`, lalu opsional debat/auto-paper bila `autoTradeWhaleSignals` aktif.
-- **Order limit paper** dicek dan diisi otomatis saat harga menyentuh trigger.
-- **Introspeksi mingguan** sesuai hari/jam WIB di Agent Settings (mode `review-and-approve` atau `auto-apply-bounded`).
+- **Auto-discovery & auto-debate/auto-paper** while the Auto-Trader is ON and `dailyScanEnabled` (position slots, AI quota, LLM budget and guardrails are still enforced).
+- **Whale Scrapper** every 3 days + Helius webhook synchronization.
+- **Whale webhook inbox** processed by the server: `smart_money` analysis, then optional debate/auto-paper trading when `autoTradeWhaleSignals` is on.
+- **Limit orders** are checked and filled automatically when the price reaches the trigger.
+- **Weekly introspection** according to the day/time (WIB) configured in the agent settings (mode `review-and-approve` or `auto-apply-bounded`).
 
-State hasil otomasi ditulis ke Firestore (`users/{uid}/appState/{agent,trading}`), dan kuota/biaya AI tetap dicatat ke profil pengguna. Karena aplikasi tertutup, scheduler hanya memeriksa akun berstatus `approved`.
+The resulting state is written to Firestore (`users/{uid}/appState/{agent,trading}`) and AI quota/cost is recorded on the user profile. Because the app is closed, the scheduler only looks at accounts with status `approved`.
 
-### Cron Eksternal (opsional)
+### External cron (optional)
 
-Jika ingin memakai cron job eksternal (crontab host, Coolify Scheduled Task, atau container cron), isi `CRON_SECRET` di `.env` lalu panggil:
+To use an external cron job (host crontab, Coolify scheduled task or a container cron), set `CRON_SECRET` in `.env` and call:
 
 ```bash
-# tiap menit — jalankan semua pengguna approved
+# every minute — run all approved users
 * * * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" \
-  https://domain-anda.example/api/cron/automation >> /var/log/king-trade-cron.log 2>&1
+  https://your-domain.example/api/cron/automation >> /var/log/king-trade-cron.log 2>&1
 ```
 
-> Endpoint menerima `GET` maupun `POST`. Jika memakai `POST` dari klien yang mengirim body form, sertakan header `Content-Type: application/json` (mis. `curl -X POST -H "Content-Type: application/json" -d '{}' ...`) agar tidak ditolak proteksi CSRF SvelteKit; contoh `GET` di atas tidak terpengaruh.
+> The endpoint accepts `GET` and `POST`. When sending `POST` from a client that posts a form body, include the header `Content-Type: application/json` (e.g. `curl -X POST -H "Content-Type: application/json" -d '{}' ...`) so the SvelteKit CSRF protection does not reject it; the `GET` example above is unaffected.
 
-Target satu akun: tambahkan `?uid=<firebase-uid>`. Bila memakai cron eksternal saja, set `AUTOMATION_SCHEDULER_ENABLED=false` agar tidak ada dua pemicu (meski scheduler internal & endpoint sudah saling mengunci dengan single-flight per proses).
+Target a single account by adding `?uid=<firebase-uid>`. When using the external cron alone, set `AUTOMATION_SCHEDULER_ENABLED=false` to avoid two triggers (the internal scheduler and the endpoint already lock each other with single-flight per cycle).
 
-Alternatif di host yang menjalankan Bun langsung (tanpa HTTP):
+Alternative on a host that runs Bun directly (no HTTP):
 
 ```cron
-* * * * * cd "/path/ke/king-trade" && /usr/local/bin/bun run automation:tick >> /var/log/king-trade-automation.log 2>&1
+* * * * * cd "/path/to/king-trade" && /usr/local/bin/bun run automation:tick >> /var/log/king-trade-automation.log 2>&1
 ```
 
-Di Docker (`docker compose up -d --build`), scheduler internal sudah aktif otomatis di dalam container `king-trade`; tidak perlu cron tambahan.
+With Docker (`docker compose up -d --build`), the internal scheduler is enabled automatically inside the `king-trade` container; no extra cron is needed.
 
-### Docker (healthcheck memakai endpoint publik `/api/health`)
+### Docker (healthcheck uses the public `/api/health` endpoint)
 
 ```bash
-cp .env.example .env   # isi env Firebase & opsional OpenRouter / CRON_SECRET
+cp .env.example .env   # fill in the Firebase env and optional OpenRouter / CRON_SECRET
 docker compose up -d --build
 docker compose logs -f king-trade
 ```
 
-`docker-compose.yml` sudah mendeklarasikan seluruh variabel dari `.env.example` (`HOST`, `PORT`, `PUBLIC_FIREBASE_*`, kredensial service account Firebase, OpenRouter, Solana, serta `CRON_SECRET`, `AUTOMATION_SCHEDULER_ENABLED`, `AUTOMATION_TICK_SECONDS`) dengan nilai default. Cukup isi `.env` lalu jalankan/restart container — tidak perlu mengubah `docker-compose.yml`.
+`docker-compose.yml` already declares every variable from `.env.example` (`HOST`, `PORT`, `PUBLIC_FIREBASE_*`, the Firebase service-account credentials, OpenRouter, Solana, `CRON_SECRET`, `AUTOMATION_SCHEDULER_ENABLED`, `AUTOMATION_TICK_SECONDS`) with default values. Fill in `.env` and start/restart the container — there is no need to edit `docker-compose.yml`.
 
-> **Pengguna pertama yang mendaftar otomatis menjadi Admin Master.** Segera daftarkan akun admin Anda setelah deployment pertama sebelum membagikan URL aplikasi. Semua transaksi berjalan aman dalam **Mode Paper Trading** tanpa menarik dana asli.
+> **The first user to register automatically becomes the Master Admin.** Register your own admin account right after the first deployment, before sharing the app URL. All transactions run safely in **Paper Trading Mode** without touching real funds.
+
+## Git & Releases
+
+The repository uses **Conventional Commits**, **Semantic Versioning** and **Keep a Changelog**; full details are in [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md). Commit messages are written in **English**.
+
+```bash
+# Once per clone: enable the commit validation hook & message template
+git config core.hooksPath .githooks
+git config commit.template .gitmessage
+
+# Required commit format: <type>(<scope>): <description>
+# Example: feat(ui): add version and changelog modal
+```
+
+| Commit type | When to use |
+| --- | --- |
+| `feat` | New feature |
+| `fix` | Bug fix |
+| `docs` | Documentation only |
+| `style` / `refactor` / `perf` | Formatting, restructuring or optimization without a new feature |
+| `test` / `build` / `ci` | Tests, build/dependencies, CI pipeline |
+| `chore` | Tooling, configuration, routine work |
+| `revert` | Reverting a previous commit |
+
+Breaking changes are marked with `!` in the header and a `BREAKING CHANGE: ...` footer. The `.githooks/commit-msg` hook rejects commit messages that do not follow the format.
+
+### Releasing a New Version
+
+```bash
+# 1. Make sure you are on main with a clean working tree
+git switch main
+git status
+
+# 2. Make sure [Unreleased] in src/lib/changelog.json contains the changes
+#    (optional) fill "title" with a release summary
+
+# 3. Run the release: bump the version, regenerate CHANGELOG.md, check + build,
+#    create the commit "chore(release): release vX.Y.Z" and the annotated tag "vX.Y.Z"
+bun run release patch    # or: minor | major | an explicit version (e.g. 1.2.0)
+
+# 4. Push the commit and the tag
+git push origin main --follow-tags
+```
+
+Additional options: `bun run release minor --dry-run` (simulate without changing files/Git), `bun run release patch --no-verify` (skip `check` + `build`, emergencies only) and `bun run release --help`.

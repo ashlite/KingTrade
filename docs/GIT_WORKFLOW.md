@@ -1,408 +1,420 @@
-# Panduan Git, Konvensi Commit, Rilis & Changelog — King Trade
+# Git Guide, Commit Conventions, Releases & Changelog — King Trade
 
-**Berlaku untuk:** seluruh perubahan di repositori King Trade  
-**Standar:** [Conventional Commits 1.0.0](https://www.conventionalcommits.org/id/v1.0.0/), [Semantic Versioning 2.0.0](https://semver.org/lang/id/), [Keep a Changelog 1.1.0](https://keepachangelog.com/id-ID/1.1.0/)
+**Applies to:** every change in the King Trade repository  
+**Standards:** [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/), [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html), [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/)
 
-Dokumen ini adalah acuan wajib setiap kali melakukan **commit**, **merge**, dan **rilis**. Tujuannya agar riwayat Git mudah dibaca, setiap perubahan terdokumentasi di changelog aplikasi, dan setiap rilis memiliki versi serta tag yang jelas.
+This document is the mandatory reference whenever you **commit**, **merge**, or **release**. Its goal is a readable Git history, every change recorded in the app's changelog, and a clear version and tag for every release.
+
+> **Language rule (effective 2026-12-30):** commit messages, changelog entries, documentation and all user-facing text are written in **English**. Earlier history was written in Indonesian and stays untouched.
 
 ---
 
-## 1. Ringkasan Alur Kerja
+## 1. Workflow Overview
 
 ```mermaid
 flowchart LR
-    A["Branch fitur/fix\ndari main"] --> B["Commit kecil & atomik\n(Conventional Commits)"]
-    B --> C["Perbarui [Unreleased]\ndi src/lib/changelog.json"]
+    A["Feature/fix branch\nfrom main"] --> B["Small, atomic commits\n(Conventional Commits)"]
+    B --> C["Update [Unreleased]\nin src/lib/changelog.json"]
     C --> D["bun run check\n& build"]
-    D --> E["Merge ke main"]
+    D --> E["Merge into main"]
     E --> F["bun run release\npatch|minor|major"]
-    F --> G["Commit rilis +\nannotated tag vX.Y.Z"]
+    F --> G["Release commit +\nannotated tag vX.Y.Z"]
     G --> H["git push origin main\n--follow-tags"]
 ```
 
-Aturan inti:
+Core rules:
 
-1. **Setiap commit** wajib memakai format Conventional Commits: `<tipe>(<scope>): <deskripsi>`.
-2. **Setiap perubahan** wajib dicatat di bagian `[Unreleased]` pada `src/lib/changelog.json` (sekaligus tampil di modal **Versi & Changelog** aplikasi).
-3. **Setiap rilis** wajib memiliki versi SemVer, entri changelog bertanggal, commit rilis, dan **annotated tag** `vX.Y.Z`.
-4. **`main` selalu stabil** dan siap dirilis: semua pemeriksaan (`bun run check`, `bun run build`) harus lolos sebelum merge.
+1. **Every commit** uses the Conventional Commits format: `<type>(<scope>): <description>`.
+2. **Every change** is recorded under `[Unreleased]` in `src/lib/changelog.json` (which also feeds the in-app **Version & Changelog** modal).
+3. **Every release** has a SemVer version, a dated changelog entry, a release commit, and an **annotated tag** `vX.Y.Z`.
+4. **`main` is always stable** and releasable: all checks (`bun run check`, `bun run build`) must pass before merging.
 
 ---
 
-## 2. Setup Repositori (Sekali per Clone)
+## 2. Repository Setup (Once per Clone)
 
-Repositori lokal di mesin pengembang perlu mengaktifkan hook validasi dan template pesan commit:
+Each developer's local clone needs the validation hook and the commit message template enabled:
 
 ```bash
-git clone <url-repositori> king-trade
+git clone <repository-url> king-trade
 cd king-trade
 git config core.hooksPath .githooks
 git config commit.template .gitmessage
 bun install
 ```
 
-- `core.hooksPath .githooks` mengaktifkan hook `.githooks/commit-msg` yang menolak pesan commit yang tidak sesuai format.
-- `commit.template .gitmessage` menampilkan panduan format saat menjalankan `git commit` tanpa `-m`.
-- Konfigurasi ini bersifat lokal per clone (tidak ikut ter-commit), sehingga setiap kontributor perlu menjalankannya sekali.
+- `core.hooksPath .githooks` enables the `.githooks/commit-msg` hook that rejects non-conforming commit messages.
+- `commit.template .gitmessage` shows the format guide when running `git commit` without `-m`.
+- This configuration is local to each clone (not committed), so every contributor runs it once.
 
-Verifikasi setup:
+Verify the setup:
 
 ```bash
 git config --get core.hooksPath    # .githooks
 git config --get commit.template   # .gitmessage
 ```
 
-> **Pengguna Windows:** hook berjalan memakai `sh` bawaan Git for Windows, tidak perlu memasang shell tambahan.
+> **Windows users:** the hook runs with the `sh` shell bundled with Git for Windows; no extra shell is needed.
+
+> The hook's rejection messages and the `.gitmessage` template are in English and enforce the rules described here.
 
 ---
 
-## 3. Branch & Alur Kerja Harian
+## 3. Branches & Daily Workflow
 
-- Branch utama: **`main`** (dilindungi dari force-push).
-- Buat branch pendek dari `main` untuk setiap pekerjaan, lalu merge kembali setelah lolos pemeriksaan.
+- Main branch: **`main`** (protected against force-push).
+- Create a short-lived branch from `main` for each piece of work, and merge it back after the checks pass.
 
-| Jenis pekerjaan | Pola nama branch | Contoh |
+| Kind of work | Branch name pattern | Example |
 | --- | --- | --- |
-| Fitur baru | `feat/<ringkas>` | `feat/modal-changelog` |
-| Perbaikan bug | `fix/<ringkas>` | `fix/timeout-coingecko` |
-| Dokumentasi | `docs/<ringkas>` | `docs/panduan-git` |
-| Refactor | `refactor/<ringkas>` | `refactor/store-harga` |
-| Tooling / rutin | `chore/<ringkas>` | `chore/update-deps` |
-| Perbaikan darurat produksi | `hotfix/<ringkas>` | `hotfix/harga-negatif` |
+| New feature | `feat/<short>` | `feat/changelog-modal` |
+| Bug fix | `fix/<short>` | `fix/coingecko-timeout` |
+| Documentation | `docs/<short>` | `docs/git-guide` |
+| Refactor | `refactor/<short>` | `refactor/price-store` |
+| Tooling / routine | `chore/<short>` | `chore/update-deps` |
+| Urgent production fix | `hotfix/<short>` | `hotfix/negative-price` |
 
-Alur harian:
+Daily flow:
 
 ```bash
-# 1. Pastikan main terbaru
+# 1. Make sure main is up to date
 git switch main
 git pull --ff-only
 
-# 2. Buat branch pekerjaan
-git switch -c feat/modal-changelog
+# 2. Create the working branch
+git switch -c feat/changelog-modal
 
-# 3. Commit kecil yang atomik (lihat bagian 4 & 6)
+# 3. Small, atomic commits (see sections 4 & 6)
 git add src/lib/components/ChangelogModal.svelte
-git commit -m "feat(ui): tambahkan modal versi dan changelog"
+git commit -m "feat(ui): add version and changelog modal"
 
-# 4. Verifikasi lokal
+# 4. Verify locally
 bun run check
 bun run build
 
-# 5. Sinkronkan dengan main sebelum merge
+# 5. Sync with main before merging
 git fetch origin
 git rebase origin/main
 
-# 6. Push branch & buat Pull Request (judul PR mengikuti format commit)
-git push -u origin feat/modal-changelog
+# 6. Push the branch and open a Pull Request (PR title follows the commit format)
+git push -u origin feat/changelog-modal
 ```
 
-Setelah di-merge ke `main`, hapus branch pekerjaan (`git branch -d feat/modal-changelog`). Jangan commit file yang sudah diabaikan `.gitignore` (`node_modules`, `build`, `.svelte-kit`, `.env*` kecuali `.env.example`).
+After merging into `main`, delete the working branch (`git branch -d feat/changelog-modal`). Never commit files that are ignored by `.gitignore` (`node_modules`, `build`, `.svelte-kit`, `.env*` except `.env.example`).
 
 ---
 
-## 4. Konvensi Commit Message (Wajib)
+## 4. Commit Message Convention (Mandatory)
 
-Setiap commit harus mengikuti **Conventional Commits**:
+Every commit must follow **Conventional Commits**:
 
 ```text
-<tipe>(<scope>): <deskripsi>
+<type>(<scope>): <description>
 
-[body opsional: jelaskan APA dan MENGAPA, bungkus 72 kolom]
+[optional body: explain WHAT and WHY, wrapped at 72 columns]
 
-[footer opsional: BREAKING CHANGE: ... / Refs: #123 / Closes: #123]
+[optional footer: BREAKING CHANGE: ... / Refs: #123 / Closes: #123]
 ```
 
-### 4.1 Aturan penulisan
+### 4.1 Writing rules
 
-| Aturan | Benar | Salah |
+| Rule | Correct | Wrong |
 | --- | --- | --- |
-| Tipe & scope huruf kecil | `feat(ui): tambahkan modal changelog` | `Feat(UI): Tambahkan modal changelog` |
-| Deskripsi memakai Bahasa Indonesia, kata kerja imperatif | `fix(api): tangani timeout CoinGecko` | `fix(api): menangani timeout` |
-| Huruf awal deskripsi kecil, tanpa titik di akhir | `docs(git): perjelas alur rilis` | `docs(git): Perjelas alur rilis.` |
-| Baris pertama maksimal **72 karakter** | `perf(chart): kurangi render ulang candle` | baris > 72 karakter |
-| Satu baris kosong antara subjek dan body | subjek → baris kosong → body | body langsung di baris kedua |
-| Satu commit = satu tujuan logis | commit fitur terpisah dari commit dokumentasi | satu commit berisi fitur + refactor + dokumen |
-| Breaking change memakai `!` dan footer `BREAKING CHANGE:` | lihat contoh di bawah | mengubah API tanpa penanda |
+| Lowercase type and scope | `feat(ui): add changelog modal` | `Feat(UI): Add changelog modal` |
+| Description in **English**, imperative verb | `fix(api): handle CoinGecko timeout` | `fix(api): handles timeout` |
+| Lowercase first letter, no trailing period | `docs(git): clarify the release flow` | `docs(git): Clarify the release flow.` |
+| First line at most **72 characters** | `perf(chart): reduce candle re-renders` | a line longer than 72 characters |
+| One blank line between subject and body | subject → blank line → body | body directly on the second line |
+| One commit = one logical purpose | separate commits for feature and documentation | one commit mixing feature + refactor + docs |
+| Breaking changes use `!` and a `BREAKING CHANGE:` footer | see example below | changing an API without a marker |
 
-### 4.2 Tipe commit
+### 4.2 Commit types
 
-| Tipe | Kapan dipakai | Contoh |
+| Type | When to use | Example |
 | --- | --- | --- |
-| `feat` | Fitur baru yang terlihat pengguna atau kemampuan baru | `feat(ui): tambahkan indikator versi di navigasi atas` |
-| `fix` | Perbaikan bug | `fix(api): tangani timeout saat CoinGecko tidak merespons` |
-| `docs` | Perubahan dokumentasi saja | `docs(git): tambahkan panduan workflow dan rilis` |
-| `style` | Format, spasi, urutan impor; tidak mengubah perilaku | `style(ui): rapikan format kelas Tailwind` |
-| `refactor` | Restrukturisasi kode tanpa mengubah perilaku | `refactor(store): pisahkan sinkronisasi harga` |
-| `perf` | Peningkatan performa | `perf(chart): batasi pembaruan candle ke tick terbaru` |
-| `test` | Menambah atau memperbaiki pengujian | `test(api): tambah kasus fallback harga` |
-| `build` | Sistem build, dependensi, Docker | `build(docker): perkecil image produksi` |
-| `ci` | Pipeline integrasi berkelanjutan | `ci: jalankan svelte-check pada pull request` |
-| `chore` | Pekerjaan rutin, tooling, konfigurasi | `chore(git): tambahkan hook validasi commit` |
-| `revert` | Membatalkan commit sebelumnya | `revert: batalkan perubahan format respons harga` |
+| `feat` | A new user-visible feature or capability | `feat(ui): add version badge to the top navigation` |
+| `fix` | A bug fix | `fix(api): handle timeout when CoinGecko does not respond` |
+| `docs` | Documentation-only changes | `docs(git): add workflow and release guide` |
+| `style` | Formatting, whitespace, import order; no behavior change | `style(ui): tidy Tailwind class formatting` |
+| `refactor` | Restructuring code without changing behavior | `refactor(store): split price synchronization` |
+| `perf` | Performance improvement | `perf(chart): limit candle updates to the latest tick` |
+| `test` | Adding or fixing tests | `test(api): add price fallback cases` |
+| `build` | Build system, dependencies, Docker | `build(docker): shrink the production image` |
+| `ci` | Continuous integration pipeline | `ci: run svelte-check on pull requests` |
+| `chore` | Routine work, tooling, configuration | `chore(git): add commit message validation hook` |
+| `revert` | Reverting a previous commit | `revert: undo price response formatting change` |
 
-### 4.3 Scope yang disarankan
+### 4.3 Recommended scopes
 
-Gunakan scope yang paling dekat dengan area yang diubah:
+Use the scope closest to the area being changed. The hook accepts any lowercase scope (`[a-z0-9._/-]+`), so new scopes need no tooling change.
 
 | Scope | Area |
 | --- | --- |
-| `ui` | Komponen antarmuka umum, navigasi, modal, layout |
-| `chart` | Grafik candlestick, indikator, timeframe |
-| `trade` | Trade Panel, eksekusi order, slippage, biaya |
-| `portfolio` | Portofolio, posisi, order terbuka, riwayat, PnL |
-| `wallet` | Modal dompet & koneksi wallet |
-| `agent` | AI Trading Room, 10 modul agen, guardrails, playbook |
-| `api` | Endpoint `/api/*` dan integrasi eksternal |
-| `store` | State engine (`store.svelte.ts`, `agent/store.svelte.ts`) |
-| `docs` | Dokumentasi & changelog |
-| `git` | Hook, template, skrip rilis, alur Git |
-| `release` | Commit rilis versi |
-| `deps` | Pembaruan dependensi |
+| `ui` | Shared UI components, navigation, modals, layout |
+| `chart` | Candlestick chart, indicators, timeframes |
+| `trade` | Trade panel, order execution, slippage, fees |
+| `portfolio` | Portfolio, positions, open orders, history, PnL |
+| `dashboard` | Portfolio dashboard (home page): performance, cash ledger, ratings |
+| `terminal` | Position-first trading terminal |
+| `trading` | Shared paper-trading engine and state migrations |
+| `i18n` | English migration of user-facing text and persisted enum values |
+| `wallet` | Wallet modal and wallet connection |
+| `agent` | AI Trading Team: agents, pipelines, playbook (today: the AI Trading Room) |
+| `api` | `/api/*` endpoints and external integrations |
+| `store` | State engines (`store.svelte.ts`, `agent/store.svelte.ts`) |
+| `docs` | Documentation and changelog |
+| `git` | Hooks, templates, release script, Git flow |
+| `release` | Version release commits |
+| `deps` | Dependency updates |
 | `docker` | Dockerfile, docker-compose, deployment |
 
-### 4.4 Contoh body, footer, dan breaking change
+### 4.4 Examples of body, footer and breaking change
 
 ```text
-fix(api): tangani timeout saat CoinGecko tidak merespons
+fix(api): handle timeout when CoinGecko does not respond
 
-Endpoint /api/prices sebelumnya menunggu hingga 30 detik ketika CoinGecko
-tidak merespons sehingga fallback harga terlambat ditampilkan. Batas waktu
-diturunkan menjadi 5 detik agar data fallback muncul lebih cepat.
+The /api/prices endpoint previously waited up to 30 seconds when
+CoinGecko did not respond, delaying the fallback prices. The timeout
+is lowered to 5 seconds so fallback data appears sooner.
 
 Refs: #42
 ```
 
 ```text
-feat(api)!: ubah struktur respons /api/prices
+feat(api)!: change the /api/prices response shape
 
-BREAKING CHANGE: field prices kini berupa array objek { symbol, price }
-sehingga konsumen lama perlu menyesuaikan parsing.
+BREAKING CHANGE: the prices field is now an array of { symbol, price }
+objects, so existing consumers must update their parsing.
 ```
 
-### 4.5 Penegakan otomatis
+### 4.5 Automatic enforcement
 
-Hook `.githooks/commit-msg` otomatis menolak commit jika:
+The `.githooks/commit-msg` hook automatically rejects a commit when:
 
-- baris pertama tidak sesuai format `<tipe>(<scope>): <deskripsi>` (tipe atau scope tidak dikenal);
-- baris pertama diakhiri titik atau lebih dari 72 karakter;
-- ada body tanpa baris kosong setelah subjek.
+- the first line does not match `<type>(<scope>): <description>` (unknown type or scope);
+- the first line ends with a period or is longer than 72 characters;
+- there is a body without a blank line after the subject.
 
-Pesan otomatis Git seperti `Merge ...`, `Revert "..."`, `fixup!`, `squash!`, `amend!`, dan `Reapply ...` diizinkan. Jangan gunakan `git commit --no-verify` kecuali dalam keadaan darurat.
+Git-generated messages such as `Merge ...`, `Revert "..."`, `fixup!`, `squash!`, `amend!`, and `Reapply ...` are allowed. Do not use `git commit --no-verify` except in an emergency.
 
-Template `.gitmessage` akan muncul otomatis saat menjalankan `git commit` tanpa `-m`:
+The `.gitmessage` template appears automatically when running `git commit` without `-m`:
 
 ```bash
-git commit          # membuka editor dengan panduan format
-git commit -m "fix(ui): perbaiki tombol tutup modal changelog"
+git commit          # opens the editor with the format guide
+git commit -m "fix(ui): fix the close button of the changelog modal"
 ```
 
 ---
 
 ## 5. Versioning (Semantic Versioning)
 
-Format versi: **`MAJOR.MINOR.PATCH`** (contoh `1.0.0`), tag Git selalu berawalan `v` (contoh `v1.0.0`).
+Version format: **`MAJOR.MINOR.PATCH`** (example `1.0.0`); Git tags always start with `v` (example `v1.0.0`).
 
-| Komponen | Kapan dinaikkan | Contoh perubahan |
+| Component | When to bump | Example change |
 | --- | --- | --- |
-| **MAJOR** | Ada perubahan yang tidak kompatibel ke belakang (breaking change) | bentuk respons API berubah, format `localStorage` berubah tanpa migrasi |
-| **MINOR** | Ada fitur baru yang kompatibel ke belakang | menambah modal changelog, menambah tab AI Agent |
-| **PATCH** | Perbaikan bug atau perubahan kecil kompatibel ke belakang | memperbaiki timeout API, memperbaiki tampilan mobile |
+| **MAJOR** | A backwards-incompatible (breaking) change | API response shape changes, persisted state format changes without migration, the home page becomes a different page |
+| **MINOR** | A new, backwards-compatible feature | adding the changelog modal, adding a new dashboard page |
+| **PATCH** | A bug fix or a small compatible change | fixing an API timeout, fixing the mobile layout |
 
-Contoh urutan rilis: `1.0.0` → `1.0.1` (patch) → `1.1.0` (fitur baru) → `2.0.0` (breaking change). Pratinjau opsional boleh memakai sufiks pra-rilis, misal `v1.1.0-rc.1`.
+Example release sequence: `1.0.0` → `1.0.1` (patch) → `1.1.0` (new feature) → `2.0.0` (breaking change). Optional pre-releases may use a pre-release suffix such as `v1.1.0-rc.1`.
 
-**Sumber versi tunggal:** `package.json` (`version`). Nilai ini dibaca oleh `src/lib/changelog.ts` sebagai `APP_VERSION` dan ditampilkan pada badge versi di `TopNav.svelte` serta modal **Versi & Changelog**. Versi pada `package.json`, entri terbaru `src/lib/changelog.json`, heading `CHANGELOG.md`, dan tag Git **harus sama**.
+**Single source of version truth:** `package.json` (`version`). It is read by `src/lib/changelog.ts` as `APP_VERSION` and shown in the version badge in `TopNav.svelte` and in the **Version & Changelog** modal. The version in `package.json`, the newest entry in `src/lib/changelog.json`, the heading in `CHANGELOG.md` and the Git tag **must match**.
 
 ---
 
-## 6. Changelog — Wajib untuk Setiap Perubahan
+## 6. Changelog — Mandatory for Every Change
 
-Seluruh perubahan dicatat di **satu sumber data**: `src/lib/changelog.json`. File ini dipakai oleh aplikasi (modal **Versi & Changelog**) dan oleh skrip rilis untuk membuat ulang `CHANGELOG.md`.
+All changes are recorded in **one data source**: `src/lib/changelog.json`. The app uses it (the **Version & Changelog** modal) and the release script uses it to regenerate `CHANGELOG.md`.
 
-### 6.1 Kapan menulis changelog
+### 6.1 When to write a changelog entry
 
-Setiap kali melakukan perubahan (fitur, perbaikan, dokumentasi, tooling, dependensi, atau keamanan), tambahkan minimal satu entri ke bagian `Unreleased` **pada commit yang sama** dengan perubahan tersebut:
+Whenever you make a change (feature, fix, documentation, tooling, dependency or security), add at least one entry to the `Unreleased` section **in the same commit** as the change:
 
 ```json
 {
-	"entries": [
-		{
-			"version": "Unreleased",
-			"date": null,
-			"title": "",
-			"changes": [
-				{
-					"type": "fixed",
-					"text": "Tombol tutup modal changelog kini merespons tombol Escape di semua browser."
-				}
-			]
-		}
-	]
+  "entries": [
+    {
+      "version": "Unreleased",
+      "date": null,
+      "title": "",
+      "changes": [
+        {
+          "type": "fixed",
+          "text": "The changelog modal close button now responds to the Escape key in every browser."
+        }
+      ]
+    }
+  ]
 }
 ```
 
-### 6.2 Kategori perubahan
+### 6.2 Change categories
 
-| Nilai `type` | Heading di `CHANGELOG.md` | Label di aplikasi | Gunakan untuk |
+| `type` value | Heading in `CHANGELOG.md` | Label in the app | Use for |
 | --- | --- | --- | --- |
-| `added` | `### Ditambahkan` | Ditambahkan | Fitur atau kemampuan baru |
-| `changed` | `### Diubah` | Diubah | Perubahan perilaku yang sudah ada |
-| `deprecated` | `### Usang` | Usang | Fitur yang akan dihapus |
-| `removed` | `### Dihapus` | Dihapus | Fitur yang dihapus |
-| `fixed` | `### Diperbaiki` | Diperbaiki | Perbaikan bug |
-| `security` | `### Keamanan` | Keamanan | Perbaikan/peningkatan keamanan |
+| `added` | `### Added` | Added | New features or capabilities |
+| `changed` | `### Changed` | Changed | Changes to existing behavior |
+| `deprecated` | `### Deprecated` | Deprecated | Features that will be removed |
+| `removed` | `### Removed` | Removed | Removed features |
+| `fixed` | `### Fixed` | Fixed | Bug fixes |
+| `security` | `### Security` | Security | Security fixes and hardening |
 
-Tulis entri dari sudut pandang pengguna (dampak yang terasa), bukan sekadar daftar file yang diubah. `title` rilis diisi ringkasan singkat saat memindahkan `Unreleased` menjadi versi (boleh dikosongkan untuk entri `Unreleased`).
+Write entries from the user's point of view (the impact they feel), not as a list of changed files. Fill the release `title` with a short summary when moving `Unreleased` to a version (it may be empty for the `Unreleased` entry).
 
-### 6.3 Aturan file
+### 6.3 File rules
 
-- `src/lib/changelog.json` adalah **satu-satunya sumber yang diedit manual**.
-- `CHANGELOG.md` **dibuat ulang otomatis** oleh `bun run release ...` — jangan diedit manual agar tidak berbeda dari data aplikasi.
-- Urutan entri: `Unreleased` selalu di paling atas, diikuti rilis terbaru → terlama.
-- Entri `Unreleased` yang masih kosong (`changes: []`) tidak ditampilkan di modal aplikasi.
+- `src/lib/changelog.json` is the **only manually edited source**.
+- `CHANGELOG.md` is **regenerated automatically** by `bun run release ...` — do not edit it by hand, otherwise it drifts from the app's data.
+- Entry order: `Unreleased` always first, followed by newest → oldest release.
+- An empty `Unreleased` entry (`changes: []`) is hidden in the app modal.
+
+> `scripts/release.ts` renders the English headings (`Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`) and every entry in `src/lib/changelog.json` is written in English. Do not translate or edit `CHANGELOG.md` by hand — edit `src/lib/changelog.json` and regenerate the file.
 
 ---
 
-## 7. Proses Rilis & Release Tag
+## 7. Release Process & Release Tags
 
-Setiap rilis menghasilkan **satu commit rilis** dan **satu annotated tag**. Jalankan dari branch `main` dengan working tree bersih.
+Each release produces **one release commit** and **one annotated tag**. Run it from the `main` branch with a clean working tree.
 
-### 7.1 Langkah rilis (disarankan — otomatis)
+### 7.1 Release steps (recommended — automated)
 
 ```bash
-# 1. Pastikan berada di main dan working tree bersih
+# 1. Make sure you are on main with a clean working tree
 git switch main
 git status
 
-# 2. Pastikan [Unreleased] di src/lib/changelog.json sudah berisi perubahan
-#    (opsional) isi field "title" dengan ringkasan rilis
+# 2. Make sure [Unreleased] in src/lib/changelog.json contains the changes
+#    (optional) fill the "title" field with a release summary
 
-# 3. Jalankan skrip rilis
-bun run release patch          # perbaikan bug:       1.0.0 -> 1.0.1
-bun run release minor          # fitur baru:           1.0.0 -> 1.1.0
-bun run release major          # breaking change:      1.0.0 -> 2.0.0
-bun run release 1.2.0          # atau tetapkan versi secara eksplisit
+# 3. Run the release script
+bun run release patch          # bug fix:        1.0.0 -> 1.0.1
+bun run release minor          # new feature:    1.0.0 -> 1.1.0
+bun run release major          # breaking change: 1.0.0 -> 2.0.0
+bun run release 1.2.0          # or set the version explicitly
 
-# 4. Push commit dan tag ke remote
+# 4. Push the commit and the tag
 git push origin main --follow-tags
 ```
 
-Yang dilakukan `scripts/release.ts` (`bun run release`):
+What `scripts/release.ts` (`bun run release`) does:
 
-1. Memvalidasi argumen versi dan memastikan versi baru lebih tinggi dari `package.json`.
-2. Memastikan working tree bersih, branch aktif `main`, tag `vX.Y.Z` belum ada, dan `[Unreleased]` berisi minimal satu perubahan.
-3. Menjalankan `bun run check` lalu `bun run build`; jika gagal, rilis dibatalkan sebelum file diubah.
-4. Memindahkan entri `Unreleased` menjadi rilis bertanggal (`version`, `date`, `title`) dan mengosongkan `Unreleased` baru di `src/lib/changelog.json`.
-5. Memperbarui `version` di `package.json` dan membuat ulang `CHANGELOG.md`.
-6. Membuat commit `chore(release): rilis vX.Y.Z` dan annotated tag `vX.Y.Z` dengan pesan `release: vX.Y.Z — <ringkasan rilis>`.
+1. Validates the version argument and makes sure the new version is higher than the one in `package.json`.
+2. Checks that the working tree is clean, the active branch is `main`, the tag `vX.Y.Z` does not exist yet, and `[Unreleased]` has at least one change.
+3. Runs `bun run check` and then `bun run build`; on failure the release is aborted before any file is changed.
+4. Moves the `Unreleased` entry to a dated release (`version`, `date`, `title`) and creates a fresh empty `Unreleased` entry in `src/lib/changelog.json`.
+5. Updates `version` in `package.json` and regenerates `CHANGELOG.md`.
+6. Creates the release commit `chore(release): release vX.Y.Z` and the annotated tag `vX.Y.Z` with the message `release: vX.Y.Z — <release summary>`.
 
-Opsi skrip:
+Script options:
 
 ```bash
-bun run release minor --dry-run     # tampilkan rencana tanpa mengubah file/Git
-bun run release patch --no-verify   # lewati check + build (hanya darurat)
-bun run release --help              # bantuan
+bun run release minor --dry-run     # show the plan without changing files/Git
+bun run release patch --no-verify   # skip check + build (emergencies only)
+bun run release --help              # help
 ```
 
-### 7.2 Langkah rilis manual (cadangan)
+> The release commit message is `chore(release): release vX.Y.Z`. Do not amend release commits to reword them.
 
-Jika skrip tidak dapat dipakai:
+### 7.2 Manual release steps (fallback)
+
+If the script cannot be used:
 
 ```bash
-# 1. Ubah versi di package.json (mis. 1.1.0)
-#    dan pindahkan entri Unreleased -> "1.1.0" dengan tanggal hari ini di src/lib/changelog.json
+# 1. Change the version in package.json (e.g. 1.1.0)
+#    and move the Unreleased entry -> "1.1.0" with today's date in src/lib/changelog.json
 
-# 2. Buat ulang CHANGELOG.md dari data
+# 2. Regenerate CHANGELOG.md from the data
 bun -e "import { readFileSync, writeFileSync } from 'node:fs'; import { renderChangelog } from './scripts/release.ts'; writeFileSync('CHANGELOG.md', renderChangelog(JSON.parse(readFileSync('src/lib/changelog.json', 'utf8'))));"
 
-# 3. Verifikasi dan commit rilis
+# 3. Verify and commit the release
 bun run check
 bun run build
 git add package.json src/lib/changelog.json CHANGELOG.md
-git commit -m "chore(release): rilis v1.1.0"
+git commit -m "chore(release): release v1.1.0"
 
-# 4. Annotated tag (wajib -a)
-git tag -a v1.1.0 -m "release: v1.1.0 — <ringkasan rilis>"
+# 4. Annotated tag (mandatory -a)
+git tag -a v1.1.0 -m "release: v1.1.0 — <release summary>"
 
 # 5. Push
 git push origin main --follow-tags
 ```
 
-### 7.3 Aturan release tag
+### 7.3 Release tag rules
 
-- Gunakan **annotated tag** (`git tag -a`), bukan lightweight tag, agar menyimpan pembuat, tanggal, dan pesan rilis.
-- Nama tag selalu `vX.Y.Z` dan sama persis dengan `version` di `package.json` serta entri terbaru `src/lib/changelog.json`.
-- Tag yang sudah di-push **tidak boleh dihapus atau dipindahkan**; untuk memperbaiki rilis, buat rilis patch baru.
-- Perintah inspeksi:
+- Use an **annotated tag** (`git tag -a`), not a lightweight tag, so it stores the author, date and release message.
+- The tag name is always `vX.Y.Z` and matches `version` in `package.json` and the newest entry in `src/lib/changelog.json` exactly.
+- Tags that have been pushed **must not be deleted or moved**; to fix a release, create a new patch release.
+- Inspection commands:
 
 ```bash
-git tag -l 'v*'                      # daftar tag rilis
-git show v1.0.0                      # detail annotated tag + commit rilis
-git describe --tags --abbrev=0       # tag terdekat dari HEAD
-git log --oneline --decorate -10     # riwayat commit & posisi tag
-git push origin v1.1.0               # push satu tag tertentu (opsional)
+git tag -l 'v*'                      # list release tags
+git show v1.0.0                      # annotated tag details + release commit
+git describe --tags --abbrev=0       # nearest tag to HEAD
+git log --oneline --decorate -10     # commit history & tag positions
+git push origin v1.1.0               # push one specific tag (optional)
 ```
 
 ---
 
-## 8. Hotfix & Rollback
+## 8. Hotfixes & Rollbacks
 
-**Hotfix produksi:**
+**Production hotfix:**
 
 ```bash
 git switch main
-git switch -c hotfix/<ringkas>
-# perbaiki bug + tambahkan entri "fixed" di [Unreleased] src/lib/changelog.json
+git switch -c hotfix/<short>
+# fix the bug + add a "fixed" entry to [Unreleased] in src/lib/changelog.json
 bun run check && bun run build
-git commit -am "fix(<scope>): <deskripsi perbaikan>"
+git commit -am "fix(<scope>): <fix description>"
 git switch main
-git merge --ff-only hotfix/<ringkas>
+git merge --ff-only hotfix/<short>
 bun run release patch
 git push origin main --follow-tags
 ```
 
-**Rollback perubahan:**
+**Rolling back a change:**
 
 ```bash
-git revert <sha-commit>       # membuat commit revert baru, riwayat tetap utuh
-# tambahkan entri changelog (fixed/changed), lalu rilis patch:
+git revert <commit-sha>       # creates a new revert commit, history stays intact
+# add a changelog entry (fixed/changed), then release a patch:
 bun run release patch
 ```
 
-Hindari `git reset --hard` atau `git push --force` pada `main` karena akan merusak riwayat yang sudah dipublikasikan.
+Avoid `git reset --hard` or `git push --force` on `main`: they destroy published history.
 
 ---
 
-## 9. Checklist Sebelum Commit & Rilis
+## 9. Checklist Before Commit & Release
 
-**Setiap commit:**
+**Every commit:**
 
-- [ ] Pesan mengikuti `<tipe>(<scope>): <deskripsi>` (≤ 72 karakter, tanpa titik akhir).
-- [ ] Perubahan sudah dicatat di `[Unreleased]` pada `src/lib/changelog.json` (commit yang sama).
-- [ ] `bun run check` selesai dengan **0 error, 0 warning**.
-- [ ] Tidak ada file rahasia/terabaikan yang ikut ter-stage (`.env`, `node_modules`, `build`).
+- [ ] Message follows `<type>(<scope>): <description>` (≤ 72 characters, no trailing period, English).
+- [ ] The change is recorded under `[Unreleased]` in `src/lib/changelog.json` (same commit).
+- [ ] `bun run check` finishes with **0 errors, 0 warnings**.
+- [ ] No secret or ignored files are staged (`.env`, `node_modules`, `build`).
 
-**Setiap rilis:**
+**Every release:**
 
-- [ ] Berada di `main` dengan working tree bersih.
-- [ ] `bun run build` berhasil.
-- [ ] `bun run release patch|minor|major` selesai tanpa error (commit `chore(release): rilis vX.Y.Z` + tag `vX.Y.Z`).
-- [ ] `git show vX.Y.Z` menampilkan annotated tag dan commit yang benar.
-- [ ] Modal **Versi & Changelog** di aplikasi menampilkan versi dan daftar perubahan terbaru.
-- [ ] `git push origin main --follow-tags` berhasil.
+- [ ] On `main` with a clean working tree.
+- [ ] `bun run build` succeeds.
+- [ ] `bun run release patch|minor|major` completes without errors (commit `chore(release): release vX.Y.Z` + tag `vX.Y.Z`).
+- [ ] `git show vX.Y.Z` shows the correct annotated tag and commit.
+- [ ] The in-app **Version & Changelog** modal shows the new version and its changes.
+- [ ] `git push origin main --follow-tags` succeeds.
 
 ---
 
-## 10. Referensi Perintah Git Cepat
+## 10. Quick Git Command Reference
 
-| Kebutuhan | Perintah |
+| Need | Command |
 | --- | --- |
-| Cek status & perubahan | `git status` / `git diff` |
-| Stage sebagian file | `git add <file>` |
-| Commit sesuai konvensi | `git commit -m "feat(scope): deskripsi"` |
-| Commit dengan template | `git commit` |
-| Lihat riwayat ringkas | `git log --oneline --decorate` |
-| Sinkronkan branch dengan main | `git fetch origin && git rebase origin/main` |
-| Rilis versi baru | `bun run release patch\|minor\|major` |
-| Push kode + tag | `git push origin main --follow-tags` |
-| Lihat daftar tag | `git tag -l 'v*'` |
-| Batalkan commit dengan aman | `git revert <sha>` |
+| Check status & changes | `git status` / `git diff` |
+| Stage part of the changes | `git add <file>` |
+| Commit with the convention | `git commit -m "feat(scope): description"` |
+| Commit with the template | `git commit` |
+| Short history | `git log --oneline --decorate` |
+| Sync a branch with main | `git fetch origin && git rebase origin/main` |
+| Release a new version | `bun run release patch\|minor\|major` |
+| Push code + tags | `git push origin main --follow-tags` |
+| List tags | `git tag -l 'v*'` |
+| Safely undo a commit | `git revert <sha>` |
