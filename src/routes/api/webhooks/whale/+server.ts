@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import type { AutomationConfig, WhaleSignal, WhaleWallet } from '#lib/agent/types.ts';
+import type { WhaleSignal } from '#lib/agent/types.ts';
+import { migrateAgentState } from '#lib/agent/migrate.ts';
 import { getFirestoreDocument, updateFirestoreDocument } from '#lib/server/firebase.ts';
 import { getSolanaMarkets } from '#lib/server/markets.ts';
 import { getUserState } from '#lib/server/state.ts';
@@ -11,10 +12,7 @@ interface WhaleInboxDoc {
 	updatedAt?: number;
 }
 
-interface AgentStateShape {
-	whales?: WhaleWallet[];
-	automation?: Partial<AutomationConfig>;
-}
+
 
 function inboxDocPath(uid: string): string {
 	return `users/${encodeURIComponent(uid)}/agentInbox/whaleWebhook`;
@@ -64,9 +62,9 @@ export const POST: RequestHandler = async ({ request, fetch, url }) => {
 
 	try {
 		const state = await getUserState(uid, 'agent');
-		const agentState = (state.data ?? {}) as AgentStateShape;
-		const whales = Array.isArray(agentState.whales) ? agentState.whales : [];
-		const minWhaleTxUsd = Number(agentState.automation?.minWhaleTxUsd) || 5000;
+		const agentState = migrateAgentState(state.data, Date.now()).state;
+		const whales = state.data ? agentState.whales : [];
+		const minWhaleTxUsd = Number(agentState.hunterThresholds.minWhaleTxUsd) || 5000;
 		if (whales.length === 0) {
 			return json({ ok: true, accepted: 0, queued: 0, detail: 'The whale watchlist is empty.' });
 		}

@@ -1,80 +1,37 @@
+import { createInitialPlaybook } from './initialPlaybook.ts';
 import type {
-	AgentModuleId,
-	AgentModuleMeta,
-	AutomationConfig,
+	AgentId,
+	AgentPlaybookVersion,
+	AgentStateV2,
 	DiscoveryIntensity,
-	GuardrailsConfig,
+	HunterThresholds,
+	LlmBudget,
 	ModuleModelConfig,
 	OpenRouterModelInfo,
-	PlaybookVersion,
 	RoutingPreset,
-	WalletRiskLevel,
+	TeamMarketState,
+	TeamSchedules,
 	WhaleScraperState,
 	WhaleWallet
 } from './types.ts';
 
-export const AGENT_MODULES: AgentModuleMeta[] = [
-	{
-		id: 'opportunity_scanner',
-		label: 'Opportunity Scanner',
-		group: 'Discovery',
-		description: 'Scans the market daily and shortlists the 3–5 best candidates.'
-	},
-	{
-		id: 'smart_money',
-		label: 'Whale Scrapper',
-		group: 'Discovery',
-		description: 'Finds and refreshes the positions of the top 100 wallets every 3 days, and analyzes trading signals from the webhook.'
-	},
-	{
-		id: 'wallet_profiler',
-		label: 'Wallet Profiler',
-		group: 'Analysis',
-		description: 'Analyzes a wallet’s asset composition, age and trading style.'
-	},
-	{
-		id: 'pnl_auditor',
-		label: 'PnL Auditor',
-		group: 'Analysis',
-		description: 'Audits win rate, drawdown and overtrading patterns.'
-	},
-	{
-		id: 'token_risk',
-		label: 'Token Risk Scanner',
-		group: 'Analysis',
-		description: 'Checks authorities, liquidity and anti rug-pull veto rights.'
-	},
-	{
-		id: 'technical_analyst',
-		label: 'Technical Analyst',
-		group: 'Analysis',
-		description: 'Analyzes MA(7/25), momentum, volume and spread.'
-	},
-	{
-		id: 'debate_bull',
-		label: 'Bull Advocate',
-		group: 'Debate & Decisions',
-		description: 'Builds the strongest case for entering or holding a position.'
-	},
-	{
-		id: 'debate_bear',
-		label: 'Bear / Risk Officer',
-		group: 'Debate & Decisions',
-		description: 'Challenges the Bull case and highlights extreme risks.'
-	},
-	{
-		id: 'trading_chair',
-		label: 'Trading Chair',
-		group: 'Debate & Decisions',
-		description: 'Synthesizes the debate into a BUY/SELL/HOLD decision.'
-	},
-	{
-		id: 'weekly_retrospective',
-		label: 'Weekly Retrospective',
-		group: 'Evaluation',
-		description: 'Runs a 7-day introspection and drafts a versioned Playbook revision.'
-	}
+export const ALL_AGENT_IDS: AgentId[] = [
+	'supervisor',
+	'hunter',
+	'researcher',
+	'analyst',
+	'advocate',
+	'coach'
 ];
+
+export const AGENT_LABELS: Record<AgentId, string> = {
+	supervisor: 'Supervisor',
+	hunter: 'Hunter',
+	researcher: 'Researcher',
+	analyst: 'Analyst',
+	advocate: 'Advocate',
+	coach: 'Coach'
+};
 
 export const FALLBACK_OPENROUTER_MODELS: OpenRouterModelInfo[] = [
 	{
@@ -144,7 +101,6 @@ export const FALLBACK_OPENROUTER_MODELS: OpenRouterModelInfo[] = [
 
 type PresetTier = Exclude<RoutingPreset, 'custom'>;
 
-/** Models preferred by each preset; other models are picked automatically from the catalog when one is unavailable. */
 const PRESET_MODEL_POOLS: Record<PresetTier, string[]> = {
 	economy: [
 		'deepseek/deepseek-v4.1-flash-1214',
@@ -166,46 +122,34 @@ const PRESET_MODEL_POOLS: Record<PresetTier, string[]> = {
 	]
 };
 
-const STRONG_MODULES: AgentModuleId[] = ['token_risk', 'trading_chair', 'weekly_retrospective'];
+const STRONG_AGENTS: AgentId[] = ['supervisor', 'advocate', 'coach'];
 
-type ModuleTuning = Pick<ModuleModelConfig, 'temperature' | 'maxTokens'>;
+type AgentTuning = Pick<ModuleModelConfig, 'temperature' | 'maxTokens'>;
 
-const PRESET_TUNING: Record<PresetTier, Record<AgentModuleId, ModuleTuning>> = {
+const PRESET_TUNING: Record<PresetTier, Record<AgentId, AgentTuning>> = {
 	economy: {
-		opportunity_scanner: { temperature: 0.25, maxTokens: 900 },
-		smart_money: { temperature: 0.2, maxTokens: 800 },
-		wallet_profiler: { temperature: 0.2, maxTokens: 800 },
-		pnl_auditor: { temperature: 0.2, maxTokens: 800 },
-		token_risk: { temperature: 0.1, maxTokens: 900 },
-		technical_analyst: { temperature: 0.2, maxTokens: 1000 },
-		debate_bull: { temperature: 0.45, maxTokens: 700 },
-		debate_bear: { temperature: 0.35, maxTokens: 700 },
-		trading_chair: { temperature: 0.15, maxTokens: 1200 },
-		weekly_retrospective: { temperature: 0.15, maxTokens: 1800 }
+		supervisor: { temperature: 0.1, maxTokens: 1200 },
+		hunter: { temperature: 0.3, maxTokens: 900 },
+		researcher: { temperature: 0.4, maxTokens: 1000 },
+		analyst: { temperature: 0.2, maxTokens: 1200 },
+		advocate: { temperature: 0.2, maxTokens: 900 },
+		coach: { temperature: 0.15, maxTokens: 2000 }
 	},
 	balanced: {
-		opportunity_scanner: { temperature: 0.25, maxTokens: 1100 },
-		smart_money: { temperature: 0.25, maxTokens: 900 },
-		wallet_profiler: { temperature: 0.2, maxTokens: 900 },
-		pnl_auditor: { temperature: 0.2, maxTokens: 900 },
-		token_risk: { temperature: 0.1, maxTokens: 1000 },
-		technical_analyst: { temperature: 0.2, maxTokens: 1200 },
-		debate_bull: { temperature: 0.5, maxTokens: 800 },
-		debate_bear: { temperature: 0.4, maxTokens: 800 },
-		trading_chair: { temperature: 0.15, maxTokens: 1400 },
-		weekly_retrospective: { temperature: 0.15, maxTokens: 2000 }
+		supervisor: { temperature: 0.1, maxTokens: 1400 },
+		hunter: { temperature: 0.3, maxTokens: 1000 },
+		researcher: { temperature: 0.4, maxTokens: 1200 },
+		analyst: { temperature: 0.2, maxTokens: 1400 },
+		advocate: { temperature: 0.2, maxTokens: 1000 },
+		coach: { temperature: 0.15, maxTokens: 2400 }
 	},
 	pro: {
-		opportunity_scanner: { temperature: 0.2, maxTokens: 1200 },
-		smart_money: { temperature: 0.2, maxTokens: 1000 },
-		wallet_profiler: { temperature: 0.15, maxTokens: 1000 },
-		pnl_auditor: { temperature: 0.15, maxTokens: 1000 },
-		token_risk: { temperature: 0.1, maxTokens: 1200 },
-		technical_analyst: { temperature: 0.15, maxTokens: 1400 },
-		debate_bull: { temperature: 0.45, maxTokens: 1000 },
-		debate_bear: { temperature: 0.35, maxTokens: 1000 },
-		trading_chair: { temperature: 0.1, maxTokens: 1600 },
-		weekly_retrospective: { temperature: 0.1, maxTokens: 2400 }
+		supervisor: { temperature: 0.1, maxTokens: 1600 },
+		hunter: { temperature: 0.25, maxTokens: 1200 },
+		researcher: { temperature: 0.35, maxTokens: 1400 },
+		analyst: { temperature: 0.15, maxTokens: 1600 },
+		advocate: { temperature: 0.2, maxTokens: 1200 },
+		coach: { temperature: 0.1, maxTokens: 3000 }
 	}
 };
 
@@ -226,18 +170,16 @@ function isAutoSelectable(model: OpenRouterModelInfo): boolean {
 function rankHeuristicModels(preset: PresetTier, models: OpenRouterModelInfo[]): OpenRouterModelInfo[] {
 	const eligible = models.filter(isAutoSelectable);
 	const candidates =
-		eligible.length > 0 ? eligible : models.filter((m) => Boolean(m.id) && !m.pricingUnknown);
+		eligible.length > 0 ? eligible : models.filter((model) => Boolean(model.id) && !model.pricingUnknown);
 	const byNewest = (a: OpenRouterModelInfo, b: OpenRouterModelInfo) =>
 		(b.created ?? 0) - (a.created ?? 0);
 	const ranked = [...candidates];
-
 	if (preset === 'economy') {
 		return ranked.sort((a, b) => blendedCostPerM(a) - blendedCostPerM(b) || byNewest(a, b));
 	}
 	if (preset === 'balanced') {
 		return ranked.sort(
-			(a, b) =>
-				Math.abs(blendedCostPerM(a) - 3) - Math.abs(blendedCostPerM(b) - 3) || byNewest(a, b)
+			(a, b) => Math.abs(blendedCostPerM(a) - 3) - Math.abs(blendedCostPerM(b) - 3) || byNewest(a, b)
 		);
 	}
 	return ranked.sort((a, b) => byNewest(a, b) || blendedCostPerM(b) - blendedCostPerM(a));
@@ -245,12 +187,11 @@ function rankHeuristicModels(preset: PresetTier, models: OpenRouterModelInfo[]):
 
 function resolvePresetPool(preset: PresetTier, models: OpenRouterModelInfo[]): OpenRouterModelInfo[] {
 	const source = models.length > 0 ? models : FALLBACK_OPENROUTER_MODELS;
-	const byId = new Map(source.map((m) => [m.id, m]));
+	const byId = new Map(source.map((model) => [model.id, model]));
 	const resolved: OpenRouterModelInfo[] = [];
 	const add = (model: OpenRouterModelInfo | undefined) => {
 		if (model && !resolved.some((existing) => existing.id === model.id)) resolved.push(model);
 	};
-
 	for (const id of PRESET_MODEL_POOLS[preset]) add(byId.get(id));
 	for (const model of rankHeuristicModels(preset, source)) {
 		if (resolved.length >= 4) break;
@@ -266,22 +207,16 @@ function resolvePresetPool(preset: PresetTier, models: OpenRouterModelInfo[]): O
 	return resolved;
 }
 
-/**
- * Builds a preset routing config from the available model catalog (live OpenRouter or fallback).
- * Preferred models are used first; when one is unavailable, a replacement is selected from the
- * catalog by price (economy/balanced) or recency (pro).
- */
 export function buildRoutingPreset(
 	preset: PresetTier,
 	models: OpenRouterModelInfo[] = FALLBACK_OPENROUTER_MODELS
-): Record<AgentModuleId, ModuleModelConfig> {
+): Record<AgentId, ModuleModelConfig> {
 	const pool = resolvePresetPool(preset, models);
 	const safePool = pool.length > 0 ? pool : FALLBACK_OPENROUTER_MODELS;
 	const tuning = PRESET_TUNING[preset];
-	const configs = {} as Record<AgentModuleId, ModuleModelConfig>;
-
-	for (const mod of AGENT_MODULES) {
-		const strong = STRONG_MODULES.includes(mod.id);
+	const configs = {} as Record<AgentId, ModuleModelConfig>;
+	for (const agentId of ALL_AGENT_IDS) {
+		const strong = STRONG_AGENTS.includes(agentId);
 		let primaryIdx: number;
 		let fallbackIdx: number;
 		if (preset === 'economy') {
@@ -294,24 +229,42 @@ export function buildRoutingPreset(
 			primaryIdx = strong ? 0 : 1;
 			fallbackIdx = strong ? 1 : 2;
 		}
-
 		const primary = safePool[primaryIdx] ?? safePool[0];
-		const fallback = safePool[fallbackIdx] ?? safePool.find((m) => m.id !== primary.id) ?? primary;
-		configs[mod.id] = {
+		const fallback = safePool[fallbackIdx] ?? safePool.find((model) => model.id !== primary.id) ?? primary;
+		configs[agentId] = {
 			model: primary.id,
 			fallback: fallback.id,
-			temperature: tuning[mod.id].temperature,
-			maxTokens: tuning[mod.id].maxTokens
+			temperature: tuning[agentId].temperature,
+			maxTokens: tuning[agentId].maxTokens
 		};
 	}
 	return configs;
 }
 
-export const ROUTING_PRESETS: Record<PresetTier, Record<AgentModuleId, ModuleModelConfig>> = {
+export const ROUTING_PRESETS: Record<PresetTier, Record<AgentId, ModuleModelConfig>> = {
 	economy: buildRoutingPreset('economy'),
 	balanced: buildRoutingPreset('balanced'),
 	pro: buildRoutingPreset('pro')
 };
+
+export function normalizeRoutingPreset(value: unknown): RoutingPreset | null {
+	if (typeof value !== 'string') return null;
+	switch (value.trim().toLowerCase()) {
+		case 'economy':
+		case 'hemat':
+			return 'economy';
+		case 'balanced':
+		case 'seimbang':
+			return 'balanced';
+		case 'pro':
+			return 'pro';
+		case 'custom':
+		case 'kustom':
+			return 'custom';
+		default:
+			return null;
+	}
+}
 
 export const WHALE_SCRAPER_WALLET_LIMIT = 100;
 export const WHALE_SCRAPER_INTERVAL_DAYS = 3;
@@ -319,51 +272,65 @@ export const WHALE_SCRAPER_INTERVAL_MS = WHALE_SCRAPER_INTERVAL_DAYS * 86_400_00
 
 export const DISCOVERY_INTERVAL_PRESETS: Record<Exclude<DiscoveryIntensity, 'custom'>, number> = {
 	low: 240,
-	medium: 60,
-	high: 15
+	medium: 30,
+	high: 10
 };
 
-export const DISCOVERY_INTENSITY_OPTIONS: Array<{
-	value: DiscoveryIntensity;
-	label: string;
-	shortLabel: string;
-}> = [
-	{ value: 'low', label: 'Low — every 4 hours', shortLabel: 'Low (4 hours)' },
-	{ value: 'medium', label: 'Medium — every 1 hour', shortLabel: 'Medium (1 hour)' },
-	{ value: 'high', label: 'High — every 15 minutes', shortLabel: 'High (15 minutes)' },
-	{ value: 'custom', label: 'Custom — set the interval manually', shortLabel: 'Custom' }
-];
+export const DEFAULT_SCHEDULES: TeamSchedules = {
+	intensity: 'medium',
+	hunterMinutes: 30,
+	researcherTrendMinutes: 120,
+	researcherNewsMinutes: 30,
+	analystMinutes: 60,
+	supervisorMarketMinutes: 240
+};
 
-/** Computes the effective discovery interval (minutes) from the selected intensity. */
-export function resolveDiscoveryIntervalMinutes(
-	automation: Pick<AutomationConfig, 'discoveryIntensity' | 'scanIntervalMinutes'>
-): number {
-	if (automation.discoveryIntensity === 'custom') {
-		const custom = Math.round(Number(automation.scanIntervalMinutes) || 60);
-		return Math.max(5, Math.min(1440, custom));
+export const SCHEDULE_PRESETS: Record<
+	Exclude<DiscoveryIntensity, 'custom'>,
+	Pick<TeamSchedules, 'hunterMinutes' | 'researcherTrendMinutes' | 'researcherNewsMinutes' | 'analystMinutes' | 'supervisorMarketMinutes'>
+> = {
+	low: {
+		hunterMinutes: 240,
+		researcherTrendMinutes: 720,
+		researcherNewsMinutes: 240,
+		analystMinutes: 480,
+		supervisorMarketMinutes: 720
+	},
+	medium: {
+		hunterMinutes: 30,
+		researcherTrendMinutes: 120,
+		researcherNewsMinutes: 30,
+		analystMinutes: 60,
+		supervisorMarketMinutes: 240
+	},
+	high: {
+		hunterMinutes: 10,
+		researcherTrendMinutes: 60,
+		researcherNewsMinutes: 10,
+		analystMinutes: 15,
+		supervisorMarketMinutes: 60
 	}
-	return DISCOVERY_INTERVAL_PRESETS[automation.discoveryIntensity] ?? DISCOVERY_INTERVAL_PRESETS.medium;
-}
+};
 
-export function discoveryIntensityLabel(automation: Pick<AutomationConfig, 'discoveryIntensity'>): string {
-	const found = DISCOVERY_INTENSITY_OPTIONS.find((opt) => opt.value === automation.discoveryIntensity);
-	return found ? found.shortLabel : 'Medium (1 hour)';
-}
+export const DEFAULT_HUNTER_THRESHOLDS: HunterThresholds = {
+	minLiquidityUsd: 20_000,
+	maxTop10HoldersPct: 40,
+	maxDevWalletPct: 10,
+	allowUnverified: false,
+	minWhaleTxUsd: 5_000,
+	maxCandidatesPerScan: 5
+};
 
-export const DEFAULT_AUTOMATION: AutomationConfig = {
-	dailyScanEnabled: true,
-	discoveryIntensity: 'medium',
-	scanIntervalMinutes: DISCOVERY_INTERVAL_PRESETS.medium,
-	minOpportunityScore: 72,
-	autoDebateScanner: true,
-	autoTradeWhaleSignals: false,
-	minWhaleTxUsd: 5000,
-	executionMode: 'semi-auto',
-	whaleScraperEnabled: true,
-	weeklyReviewEnabled: true,
-	weeklyReviewDay: 'Sunday',
-	weeklyReviewHourWib: 21,
-	weeklyApplyMode: 'review-and-approve'
+export const DEFAULT_LLM_BUDGET: LlmBudget = {
+	maxCostPerCallUsd: 0.15,
+	maxDailyCostUsd: 2
+};
+
+export const DEFAULT_MARKET_STATE: TeamMarketState = {
+	regime: 'neutral',
+	activeCapitalPct: 60,
+	checkedAt: null,
+	summary: 'No market check has run yet; the team starts from a neutral regime.'
 };
 
 export const DEFAULT_WHALE_SCRAPER_STATE: WhaleScraperState = {
@@ -378,18 +345,6 @@ export const DEFAULT_WHALE_SCRAPER_STATE: WhaleScraperState = {
 	webhookRegisteredAt: null,
 	webhookLastEventAt: null,
 	webhookError: null
-};
-
-export const DEFAULT_GUARDRAILS: GuardrailsConfig = {
-	minConfidence: 70,
-	maxPositionPct: 10,
-	maxConcurrentPositions: 5,
-	maxDailyLossPct: 5,
-	whaleAntiChasePct: 8,
-	maxSlippagePct: 1.0,
-	cooldownSeconds: 180,
-	maxCostPerRunUsd: 0.15,
-	maxDailyCostUsd: 2.0
 };
 
 export const DEFAULT_WHALES: WhaleWallet[] = [
@@ -410,116 +365,73 @@ export const DEFAULT_WHALES: WhaleWallet[] = [
 		active: true,
 		addedAt: Date.now() - 86_400_000 * 9,
 		source: 'manual'
-	},
-	{
-		address: '4bNn8xK2qW6rM9vT3cP7jH1fD5sA8eG2uZ4yL6mQ',
-		label: 'Memecoin Momentum Fund',
-		winRatePct: 58.7,
-		avgTradeUsd: 11800,
-		active: false,
-		addedAt: Date.now() - 86_400_000 * 4,
-		source: 'manual'
 	}
 ];
 
-export const INITIAL_PLAYBOOK: PlaybookVersion = {
-	version: 1,
-	createdAt: Date.now() - 86_400_000 * 7,
-	note: 'Base playbook v1 — risk discipline and Solana liquidity selection.',
-	rules: [
-		{
-			targetModule: 'opportunity_scanner',
-			rule: 'Prioritize tokens with healthy liquidity (>= $250K) and a sensible 24h volume-to-liquidity ratio.'
-		},
-		{
-			targetModule: 'token_risk',
-			rule: 'Immediately veto tokens with thin-liquidity risk or mint/freeze authority anomalies.'
-		},
-		{
-			targetModule: 'debate_bull',
-			rule: 'Use arguments based on volume data and price structure; avoid short-term FOMO.'
-		},
-		{
-			targetModule: 'trading_chair',
-			rule: 'Set HOLD when technical and whale signals strongly contradict each other.'
-		}
-	]
-};
-
-export const SAMPLE_WALLETS = [
-	{ label: 'Solana DeFi Smart #1', address: '7xKp9mQ2vR4tB8nW1cD6hJ3sA5eF9uG2kT8vM4zL' },
-	{ label: 'Jupiter Treasury Ref', address: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN' },
-	{ label: 'Whale SOL Accumulator', address: '9mQv3bT7kL2wP5xR8nC1jF4hD6sA9eG3uY2vK7pM' }
-];
-
-/**
- * Normalizes a routing preset from stored or remote state.
- * Accepts the current English identifiers and the legacy persisted values
- * `hemat`, `seimbang` and `kustom`.
- */
-export function normalizeRoutingPreset(value: unknown): RoutingPreset | null {
-	if (typeof value !== 'string') return null;
-	const key = value.trim().toLowerCase();
-	switch (key) {
-		case 'economy':
-		case 'hemat':
-			return 'economy';
-		case 'balanced':
-		case 'seimbang':
-			return 'balanced';
-		case 'pro':
-			return 'pro';
-		case 'custom':
-		case 'kustom':
-			return 'custom';
-		default:
-			return null;
-	}
+export function createDefaultAgents(): Record<AgentId, { enabled: boolean }> {
+	return {
+		supervisor: { enabled: true },
+		hunter: { enabled: true },
+		researcher: { enabled: true },
+		analyst: { enabled: true },
+		advocate: { enabled: true },
+		coach: { enabled: true }
+	};
 }
 
-const WEEKDAY_ALIASES: Record<string, string> = {
-	minggu: 'Sunday',
-	sunday: 'Sunday',
-	senin: 'Monday',
-	monday: 'Monday',
-	selasa: 'Tuesday',
-	tuesday: 'Tuesday',
-	rabu: 'Wednesday',
-	wednesday: 'Wednesday',
-	kamis: 'Thursday',
-	thursday: 'Thursday',
-	jumat: 'Friday',
-	friday: 'Friday',
-	sabtu: 'Saturday',
-	saturday: 'Saturday'
-};
-
-/** Normalizes a weekly review day name, accepting both English and legacy Indonesian day names. */
-export function normalizeReviewDay(value: unknown): string | null {
-	if (typeof value !== 'string') return null;
-	const trimmed = value.trim();
-	if (!trimmed) return null;
-	return WEEKDAY_ALIASES[trimmed.toLowerCase()] ?? trimmed;
+/** A brand-new AI Trading Team state: team switched off, initial playbook version 1, whale input off. */
+export function createDefaultAgentState(now: number = Date.now()): AgentStateV2 {
+	return {
+		schemaVersion: 2,
+		teamEnabled: false,
+		executionMode: 'semi-auto',
+		agents: createDefaultAgents(),
+		moduleConfigs: structuredClone(ROUTING_PRESETS.balanced),
+		routingPreset: 'balanced',
+		schedules: { ...DEFAULT_SCHEDULES },
+		hunterThresholds: { ...DEFAULT_HUNTER_THRESHOLDS },
+		hunterUseWhaleSignals: false,
+		llmBudget: { ...DEFAULT_LLM_BUDGET },
+		introspectionApplyMode: 'review-and-approve',
+		market: { ...DEFAULT_MARKET_STATE },
+		overrides: {},
+		tradingPausedUntil: null,
+		pauseReason: null,
+		lossStreak: 0,
+		signals: [],
+		proposals: [],
+		filterLog: [],
+		spendLog: [],
+		decisions: [],
+		positionPlans: [],
+		reviews: [],
+		introspections: [],
+		lastIntrospectionAt: null,
+		playbooks: [createInitialPlaybook({ createdAt: now })],
+		activePlaybookVersion: 1,
+		whales: structuredClone(DEFAULT_WHALES),
+		whaleSignals: [],
+		scraperState: { ...DEFAULT_WHALE_SCRAPER_STATE },
+		serverAutomation: {},
+		lastHunterScanAt: null,
+		lastResearcherTrendAt: null,
+		lastResearcherNewsAt: null,
+		lastAnalystScanAt: null,
+		lastSupervisorMarketAt: null
+	};
 }
 
-/** Normalizes a wallet risk level, accepting both English and legacy Indonesian labels. */
-export function normalizeWalletRiskLevel(value: unknown): WalletRiskLevel | null {
-	if (typeof value !== 'string') return null;
-	const key = value.trim().toLowerCase();
-	switch (key) {
-		case 'low':
-		case 'rendah':
-			return 'Low';
-		case 'low-medium':
-		case 'rendah-sedang':
-			return 'Low-Medium';
-		case 'medium':
-		case 'sedang':
-			return 'Medium';
-		case 'high':
-		case 'tinggi':
-			return 'High';
-		default:
-			return null;
-	}
+export function getActivePlaybook(state: AgentStateV2): AgentPlaybookVersion {
+	return (
+		state.playbooks.find((playbook) => playbook.version === state.activePlaybookVersion) ??
+		state.playbooks[0] ??
+		createInitialPlaybook()
+	);
+}
+
+/** Whether the user's switch allows an agent to run (Supervisor follows the team switch). */
+export function isAgentEnabledByUser(state: AgentStateV2, agentId: AgentId): boolean {
+	if (!state.teamEnabled) return false;
+	if (agentId === 'supervisor') return true;
+	return state.agents[agentId]?.enabled !== false;
 }

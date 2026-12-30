@@ -17,7 +17,7 @@
 	let summary = $derived(decision?.kind === 'agent' ? decision.agent : undefined);
 	let decisionId = $derived(decision?.decisionId);
 	let discussionAvailable = $derived(
-		Boolean(decisionId && agentStore.debateRuns.some((run) => run.runId === decisionId))
+		Boolean(decisionId && agentStore.decisions.some((item) => item.id === decisionId))
 	);
 
 	const stanceClasses: Record<AgentContribution['stance'], string> = {
@@ -80,7 +80,7 @@
 					<span class="font-mono text-[10px] text-slate-400">· Close {summary.closePct}%</span>
 				{/if}
 				<span class="ml-auto rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-semibold text-slate-400">
-					{summary.decisionMaker === 'supervisor' ? 'Supervisor' : 'Trading Chair (legacy)'} · Playbook v{summary.playbookVersion}
+					{summary.decisionMaker === 'supervisor' ? 'Supervisor' : 'Trading Chair (legacy)'}{summary.origin ? ` · ${summary.origin}` : ''} · Playbook v{summary.playbookVersion}
 				</span>
 			</div>
 
@@ -151,13 +151,13 @@
 				{#if decisionId}
 					{#if discussionAvailable}
 						<a
-							href="/agent?tab=debate&run={encodeURIComponent(decisionId)}"
+							href="/agent?tab=decisions&decision={encodeURIComponent(decisionId)}"
 							class="flex items-center gap-1 text-[10px] font-bold text-purple-300 transition hover:text-purple-200"
 						>
-							View the full discussion <ExternalLink class="h-3 w-3" />
+							View decision in AI Trading Team <ExternalLink class="h-3 w-3" />
 						</a>
 					{:else}
-						<span class="text-[10px] text-slate-500">Full discussion no longer available</span>
+						<span class="text-[10px] text-slate-500">Full decision record no longer available</span>
 					{/if}
 				{/if}
 			</div>
@@ -179,13 +179,13 @@
 				{#if decisionId}
 					{#if discussionAvailable}
 						<a
-							href="/agent?tab=debate&run={encodeURIComponent(decisionId)}"
+							href="/agent?tab=decisions&decision={encodeURIComponent(decisionId)}"
 							class="flex items-center gap-1 text-[10px] font-bold text-purple-300 transition hover:text-purple-200"
 						>
-							View the full discussion <ExternalLink class="h-3 w-3" />
+							View decision in AI Trading Team <ExternalLink class="h-3 w-3" />
 						</a>
 					{:else}
-						<span class="text-[10px] text-slate-500">Full discussion no longer available</span>
+						<span class="text-[10px] text-slate-500">Full decision record no longer available</span>
 					{/if}
 				{/if}
 			</div>

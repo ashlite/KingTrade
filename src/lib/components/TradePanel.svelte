@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { SlidersHorizontal, Zap, ArrowDownUp, Bot } from '@lucide/svelte';
 	import { store, PRIORITY_FEES, SWAP_FEE_RATE } from '#lib/store.svelte.ts';
-	import { agentStore } from '#lib/agent/store.svelte.ts';
+
 	import { debateRunToPositionDecision } from '#lib/trading/legacy.ts';
 	import { formatPrice, formatPriceRaw, formatQty, formatUsdc } from '#lib/market.ts';
 	import type { OrderSide, OrderType, PriorityTier } from '#lib/types.ts';
-	import type { DebateRun } from '#lib/agent/types.ts';
+
 	import type { PositionDecision } from '#lib/trading/types.ts';
 
 	let side = $state<OrderSide>('buy');
@@ -62,16 +62,6 @@
 		}
 	});
 
-	function pendingDebate(symbol: string): DebateRun | undefined {
-		const now = Date.now();
-		return agentStore.debateRuns.find(
-			(run) =>
-				run.symbol === symbol &&
-				run.executionStatus === 'pending' &&
-				now - run.timestamp < 86_400_000
-		);
-	}
-
 	function switchSide(next: OrderSide) {
 		side = next;
 		amountInput = next === 'buy' ? '250' : holdingQty > 0 ? String(Number((holdingQty * 0.25).toFixed(4))) : '';
@@ -89,40 +79,23 @@
 	function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
 		const note = tradeNote.trim() || undefined;
-		const pendingRun = pendingDebate(token.symbol);
 		if (orderType === 'market') {
-			// Manual trades link to a pending debate run from the last 24 hours.
-			const result = store.executeMarketOrder(
-				token.mint,
-				side,
-				numericAmount,
-				slippagePct,
-				priority,
-				{ note, decisionId: pendingRun?.runId }
-			);
+			const result = store.executeMarketOrder(token.mint, side, numericAmount, slippagePct, priority, {
+				note
+			});
 			if (result.ok) {
 				tradeNote = '';
 				if (side === 'sell') amountInput = '';
 			}
 		} else {
 			const trigger = Number(limitPrice) || token.price;
-			// A limit order placed after a debate carries the full decision record.
-			let decision: PositionDecision | undefined;
-			if (pendingRun) {
-				decision = debateRunToPositionDecision(
-					pendingRun,
-					side === 'buy' ? 'entry' : 'exit',
-					Date.now(),
-					note
-				);
-			}
 			const result = store.placeLimitOrder(
 				token.mint,
 				side,
 				trigger,
 				numericAmount,
 				slippagePct,
-				{ note, decision }
+				{ note }
 			);
 			if (result.ok) {
 				tradeNote = '';
@@ -133,15 +106,9 @@
 
 	function confirmClosePosition() {
 		const note = closeNote.trim() || undefined;
-		const pendingRun = pendingDebate(token.symbol);
-		const result = store.executeMarketOrder(
-			token.mint,
-			'sell',
-			holdingQty,
-			slippagePct,
-			priority,
-			{ note, decisionId: pendingRun?.runId }
-		);
+		const result = store.executeMarketOrder(token.mint, 'sell', holdingQty, slippagePct, priority, {
+			note
+		});
 		if (result.ok) {
 			closePromptOpen = false;
 			closeNote = '';

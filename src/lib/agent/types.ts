@@ -1,22 +1,51 @@
-export type AgentModuleId =
-	| 'opportunity_scanner'
-	| 'smart_money'
-	| 'wallet_profiler'
-	| 'pnl_auditor'
-	| 'token_risk'
-	| 'technical_analyst'
-	| 'debate_bull'
-	| 'debate_bear'
-	| 'trading_chair'
-	| 'weekly_retrospective';
+/** Legacy Bull/Bear/Chair shapes kept only for the Phase 2 decision bridge and its tests. */
+export interface DebateMessage {
+	module: string;
+	label: string;
+	model?: string;
+	stance: 'BULLISH' | 'BEARISH' | 'CAUTIOUS' | 'NEUTRAL' | 'BUY' | 'SELL' | 'HOLD';
+	round: number;
+	summary: string;
+	keyPoints: string[];
+}
 
+export interface DebateRun {
+	runId: string;
+	symbol: string;
+	priceAtRun: number;
+	timestamp: number;
+	playbookVersion: number;
+	trigger: { source: string; detail: string; whaleEntryPrice?: number; whaleBuyUsd?: number };
+	executionMode: 'advisory' | 'semi-auto' | 'auto-paper';
+	decision: {
+		action: 'BUY' | 'SELL' | 'HOLD';
+		confidence: number;
+		allocationPct: number;
+		slippagePct: number;
+		stopLossPct: number;
+		takeProfitPct: number;
+		reasoning: string;
+		riskVeto: boolean;
+	};
+	guardrails: {
+		passed: boolean;
+		blockedReasons: string[];
+		checks: Array<{ label: string; ok: boolean; detail: string }>;
+	};
+	transcript: DebateMessage[];
+	usage: { totalTokens: number; estimatedCostUsd: number };
+	executionStatus: string;
+	source: 'live' | 'simulated';
+	positionId?: string;
+}
+
+export type AgentId = 'supervisor' | 'hunter' | 'researcher' | 'analyst' | 'advocate' | 'coach';
 export type AgentExecutionMode = 'advisory' | 'semi-auto' | 'auto-paper';
-export type WeeklyApplyMode = 'review-and-approve' | 'auto-apply-bounded';
-export type AgentStance = 'BULLISH' | 'BEARISH' | 'CAUTIOUS' | 'NEUTRAL' | 'BUY' | 'SELL' | 'HOLD';
 export type RoutingPreset = 'economy' | 'balanced' | 'pro' | 'custom';
 export type DiscoveryIntensity = 'low' | 'medium' | 'high' | 'custom';
-export type AgentGroup = 'Discovery' | 'Analysis' | 'Debate & Decisions' | 'Evaluation';
-export type WalletRiskLevel = 'Low' | 'Low-Medium' | 'Medium' | 'High';
+export type IntrospectionApplyMode = 'review-and-approve' | 'auto-apply';
+export type MarketRegime = 'risk-on' | 'neutral' | 'risk-off';
+export type AgentSource = 'live' | 'simulated';
 
 export interface OpenRouterModelInfo {
 	id: string;
@@ -37,42 +66,41 @@ export interface ModuleModelConfig {
 	maxTokens: number;
 }
 
-export interface AgentModuleMeta {
-	id: AgentModuleId;
-	label: string;
-	group: AgentGroup;
-	description: string;
+export interface AgentOverride {
+	paused: boolean;
+	reason: string;
+	until: number | null;
+	decidedAt: number;
 }
 
-export interface AutomationConfig {
-	dailyScanEnabled: boolean;
-	/** Opportunity discovery intensity while Auto-Trader is on. */
-	discoveryIntensity: DiscoveryIntensity;
-	/** Effective interval (minutes); used directly when discoveryIntensity = 'custom'. */
-	scanIntervalMinutes: number;
-	minOpportunityScore: number;
-	autoDebateScanner: boolean;
-	autoTradeWhaleSignals: boolean;
+export interface TeamSchedules {
+	intensity: DiscoveryIntensity;
+	hunterMinutes: number;
+	researcherTrendMinutes: number;
+	researcherNewsMinutes: number;
+	analystMinutes: number;
+	supervisorMarketMinutes: number;
+}
+
+export interface HunterThresholds {
+	minLiquidityUsd: number;
+	maxTop10HoldersPct: number;
+	maxDevWalletPct: number;
+	allowUnverified: boolean;
 	minWhaleTxUsd: number;
-	executionMode: AgentExecutionMode;
-	/** The Whale Scrapper finds and refreshes the positions of the top 100 wallets every 3 days. */
-	whaleScraperEnabled: boolean;
-	weeklyReviewEnabled: boolean;
-	weeklyReviewDay: string;
-	weeklyReviewHourWib: number;
-	weeklyApplyMode: WeeklyApplyMode;
+	maxCandidatesPerScan: number;
 }
 
-export interface GuardrailsConfig {
-	minConfidence: number;
-	maxPositionPct: number;
-	maxConcurrentPositions: number;
-	maxDailyLossPct: number;
-	whaleAntiChasePct: number;
-	maxSlippagePct: number;
-	cooldownSeconds: number;
-	maxCostPerRunUsd: number;
+export interface LlmBudget {
+	maxCostPerCallUsd: number;
 	maxDailyCostUsd: number;
+}
+
+export interface TeamMarketState {
+	regime: MarketRegime;
+	activeCapitalPct: number;
+	checkedAt: number | null;
+	summary: string;
 }
 
 export interface WhalePosition {
@@ -93,7 +121,6 @@ export interface WhaleWallet {
 	avgTradeUsd: number;
 	active: boolean;
 	addedAt: number;
-	/** Rank 1–100 from the Whale Scrapper. */
 	rank?: number;
 	source?: 'manual' | 'scrapper';
 	lastScrapedAt?: number;
@@ -106,17 +133,16 @@ export interface WhaleSignal {
 	walletLabel: string;
 	walletWinRatePct: number;
 	symbol: string;
+	mint?: string;
 	side: 'buy' | 'sell';
 	usdValue: number;
 	entryPrice: number;
 	timestamp: number;
 	status: 'new' | 'debated' | 'executed' | 'blocked';
-	/** Signal origin: local simulation or wallet trading webhook (Helius). */
 	source?: 'simulated' | 'webhook' | 'manual';
 	txSignature?: string;
-	/** Analysis result of the smart_money module (Whale Scrapper) for a trading signal. */
 	analysis?: string;
-	analysisStance?: AgentStance;
+	analysisStance?: string;
 	analysisKeyPoints?: string[];
 	analysisModel?: string;
 	analyzedAt?: number;
@@ -136,116 +162,6 @@ export interface WhaleScraperState {
 	webhookError: string | null;
 }
 
-export interface OpportunityCandidate {
-	id: string;
-	symbol: string;
-	score: number;
-	price: number;
-	change24h: number;
-	volume24h: number;
-	liquidity: number;
-	catalyst: string;
-	riskNote: string;
-	source: 'daily-scan' | 'whale-signal';
-	createdAt: number;
-	status: 'queued' | 'debated' | 'executed' | 'dismissed';
-}
-
-export interface WalletAnalysisReport {
-	address: string;
-	classification: string;
-	riskScore: number;
-	riskLevel: WalletRiskLevel;
-	summary: string;
-	metrics: {
-		estimatedEquityUsd: number;
-		winRatePct: number;
-		realizedPnlUsd: number;
-		txCount30d: number;
-		avgHoldHours: number;
-		topProtocols: string[];
-	};
-	holdings: Array<{ symbol: string; valueUsd: number; sharePct: number }>;
-	warnings: string[];
-	recommendations: string[];
-	source: 'live' | 'simulated';
-	modelUsed: string;
-	analyzedAt: number;
-}
-
-export interface DebateMessage {
-	module: AgentModuleId;
-	label: string;
-	model: string;
-	stance: AgentStance;
-	round: 1 | 2 | 3;
-	summary: string;
-	keyPoints: string[];
-}
-
-export interface DebateDecision {
-	action: 'BUY' | 'SELL' | 'HOLD';
-	confidence: number;
-	allocationPct: number;
-	slippagePct: number;
-	stopLossPct: number;
-	takeProfitPct: number;
-	reasoning: string;
-	riskVeto: boolean;
-}
-
-export interface DebateRun {
-	runId: string;
-	symbol: string;
-	priceAtRun: number;
-	timestamp: number;
-	playbookVersion: number;
-	trigger: {
-		source: 'manual' | 'daily-scan' | 'whale-signal';
-		detail: string;
-		whaleEntryPrice?: number;
-		whaleBuyUsd?: number;
-	};
-	executionMode: AgentExecutionMode;
-	decision: DebateDecision;
-	guardrails: {
-		passed: boolean;
-		blockedReasons: string[];
-		checks: Array<{ label: string; ok: boolean; detail: string }>;
-	};
-	transcript: DebateMessage[];
-	usage: {
-		totalTokens: number;
-		estimatedCostUsd: number;
-	};
-	executionStatus: 'pending' | 'executed' | 'blocked' | 'dismissed' | 'hold';
-	executedUsdc?: number;
-	/** Position created or updated when this run was executed. */
-	positionId?: string;
-	source: 'live' | 'simulated';
-}
-
-export interface PlaybookRule {
-	targetModule: AgentModuleId;
-	rule: string;
-}
-
-export interface PlaybookVersion {
-	version: number;
-	createdAt: number;
-	note: string;
-	rules: PlaybookRule[];
-}
-
-export interface ParameterProposal {
-	key: keyof Pick<GuardrailsConfig, 'minConfidence' | 'whaleAntiChasePct' | 'maxSlippagePct'>;
-	label: string;
-	from: number;
-	to: number;
-	reason: string;
-}
-
-/** Automation execution status from the scheduler/cron running on the server. */
 export interface ServerAutomationState {
 	lastRunAt?: number | null;
 	lastAction?: string | null;
@@ -254,28 +170,234 @@ export interface ServerAutomationState {
 	lastWeeklyAttemptAt?: number | null;
 }
 
-export interface WeeklyReviewReport {
-	reviewId: string;
+export interface HunterSignalPayload {
+	mint: string;
+	symbol: string;
+	name: string;
+	price: number;
+	liquidityUsd: number;
+	marketCapUsd: number;
+	volume24hUsd: number;
+	top10HoldersPct: number | null;
+	devWalletPct: number | null;
+	devWalletLocked: boolean | null;
+	holdersVerified: boolean;
+	liquidityVerified: boolean;
+	source: string;
+	creator?: string;
+	socials?: { twitter?: string; telegram?: string; website?: string };
+	ageMinutes?: number;
+}
+
+/** One agent's output. */
+export interface AgentSignal {
+	id: string;
+	agent: AgentId;
+	symbol: string;
+	mint?: string;
+	kind: 'hunter' | 'research' | 'analyst' | 'advocate' | 'alert' | 'pause-request';
+	summary: string;
+	/** Agent-specific verdict, e.g. legit/suspicious, buy/wait/avoid, object/no_objection. */
+	verdict: string;
+	payload: Record<string, unknown>;
+	score?: number;
+	model: string;
+	source: AgentSource;
 	createdAt: number;
-	periodLabel: string;
-	summary: {
-		totalTrades: number;
-		totalDebates: number;
-		winRatePct: number;
-		realizedPnlUsd: number;
-		bestSource: string;
-		worstToken: string;
-		llmCostUsd: number;
-	};
-	agentCalibration: Array<{
-		module: AgentModuleId;
-		label: string;
-		note: string;
+}
+
+export interface ProposalStageRecord {
+	stage: 'hunter' | 'researcher' | 'analyst' | 'advocate' | 'supervisor';
+	status: 'completed' | 'skipped' | 'rejected' | 'wait';
+	reason?: string;
+	signalId?: string;
+	at: number;
+}
+
+export interface TradeProposal {
+	id: string;
+	mint: string;
+	symbol: string;
+	name: string;
+	origin: 'hunter' | 'whale' | 'researcher' | 'analyst';
+	stage: 'hunter' | 'researcher' | 'analyst' | 'advocate' | 'supervisor' | 'approval' | 'done';
+	status: 'pending' | 'accepted' | 'rejected' | 'dropped' | 'expired';
+	signalIds: string[];
+	/** Recorded stages, including skipped ones, in order. */
+	stages?: ProposalStageRecord[];
+	/** Candidate data collected at discovery, kept so a pending proposal can resume. */
+	candidateContext?: Record<string, unknown>;
+	decisionId?: string;
+	reason?: string;
+	createdAt: number;
+	updatedAt: number;
+}
+
+export interface FilterLogEntry {
+	id: string;
+	mint: string;
+	symbol: string;
+	source: string;
+	reasons: string[];
+	createdAt: number;
+}
+
+export interface SpendLogEntry {
+	at: number;
+	agent: AgentId;
+	costUsd: number;
+	calls: number;
+}
+
+export interface DecisionPlan {
+	takeProfitSteps: Array<{ price: number; closePct: number }>;
+	stopLossPrice?: number;
+}
+
+export interface AgentDecision {
+	id: string;
+	mint?: string;
+	symbol: string;
+	positionId?: string;
+	kind: 'entry' | 'take-profit' | 'stop-loss' | 'emergency-exit' | 'pause' | 'market-regime' | 'agent-toggle';
+	action: 'BUY' | 'SELL' | 'PARTIAL_CLOSE' | 'HOLD' | 'REJECT' | 'PAUSE' | 'SET_REGIME' | 'TOGGLE_AGENT';
+	confidence: number;
+	allocationPct?: number;
+	closePct?: number;
+	reasoning: string;
+	inputs: Array<{ agent: AgentId; signalId: string; summary: string }>;
+	validation: { ok: boolean; reasons: string[] };
+	plan?: DecisionPlan;
+	approval: 'not-needed' | 'pending' | 'approved' | 'rejected' | 'expired';
+	executionStatus: 'executed' | 'blocked' | 'pending' | 'dismissed' | 'hold';
+	playbookVersion: number;
+	usage: { calls: number; estimatedCostUsd: number };
+	source: AgentSource;
+	createdAt: number;
+	expiresAt?: number;
+	decidedAt?: number;
+}
+
+export interface PositionPlan {
+	positionId: string;
+	mint?: string;
+	symbol: string;
+	origin: 'team' | 'opt-in';
+	takeProfitSteps: Array<{
+		id: string;
+		price: number;
+		closePct: number;
+		status: 'pending' | 'triggered' | 'taken' | 'cancelled';
+		triggeredAt?: number;
 	}>;
+	stopLoss: {
+		price: number;
+		status: 'pending' | 'triggered' | 'moved' | 'cancelled';
+		triggeredAt?: number;
+	} | null;
+	updatedAt: number;
+}
+
+export interface PositionReview {
+	id: string;
+	positionId: string;
+	mint?: string;
+	symbol: string;
+	trigger: 'take-profit' | 'stop-loss' | 'bad-news' | 'manual-close';
+	/** The take-profit step that triggered this review, when applicable. */
+	stepId?: string;
+	/** Optional source context, e.g. the bad-news headline. */
+	note?: string;
+	participants: Array<{ agent: AgentId; signalId: string; summary: string }>;
+	decisionId?: string;
+	createdAt: number;
+}
+
+export interface IntrospectionReport {
+	id: string;
+	createdAt: number;
+	from: number;
+	to: number;
+	/** Coach's narrative summary (optional for legacy reports). */
+	narrative?: string;
+	summary: {
+		positionsReviewed: number;
+		ratedPositions: number;
+		averageRating: number | null;
+		realizedPnlUsd: number;
+		winRatePct: number;
+	};
+	byOrigin: Array<{ origin: string; positions: number; winRatePct: number; realizedPnlUsd: number }>;
+	agentCalibration: Array<{ agent: AgentId; label: string; note: string }>;
+	ratingInsights: Array<{ positionId: string; stars: number; comment: string; note: string }>;
+	playbookUpdates: Array<{ targetAgent: AgentId; rule: string }>;
 	proposedPlaybookVersion: number;
-	playbookUpdates: PlaybookRule[];
-	proposedParameterChanges: ParameterProposal[];
 	status: 'pending_approval' | 'approved' | 'rejected';
-	modelUsed: string;
-	source: 'live' | 'simulated';
+	model: string;
+	source: AgentSource;
+	legacy?: boolean;
+}
+
+export interface AgentPlaybookRule {
+	targetAgent: AgentId;
+	rule: string;
+}
+
+export interface AgentPlaybookVersion {
+	version: number;
+	createdAt: number;
+	note: string;
+	rules: AgentPlaybookRule[];
+}
+
+export interface LegacyArchivedPlaybook {
+	version: number;
+	createdAt: number;
+	note: string;
+	rules: Array<{ targetModule?: string; rule: string }>;
+}
+
+export interface TeamAgentConfig {
+	enabled: boolean;
+}
+
+/** Schema v2 persisted agent/team state. */
+export interface AgentStateV2 {
+	schemaVersion: 2;
+	teamEnabled: boolean;
+	executionMode: AgentExecutionMode;
+	agents: Record<AgentId, TeamAgentConfig>;
+	moduleConfigs: Record<AgentId, ModuleModelConfig>;
+	routingPreset: RoutingPreset;
+	schedules: TeamSchedules;
+	hunterThresholds: HunterThresholds;
+	hunterUseWhaleSignals: boolean;
+	llmBudget: LlmBudget;
+	introspectionApplyMode: IntrospectionApplyMode;
+	market: TeamMarketState;
+	overrides: Partial<Record<AgentId, AgentOverride>>;
+	tradingPausedUntil: number | null;
+	pauseReason: string | null;
+	lossStreak: number;
+	signals: AgentSignal[];
+	proposals: TradeProposal[];
+	filterLog: FilterLogEntry[];
+	spendLog: SpendLogEntry[];
+	decisions: AgentDecision[];
+	positionPlans: PositionPlan[];
+	reviews: PositionReview[];
+	introspections: IntrospectionReport[];
+	lastIntrospectionAt: number | null;
+	playbooks: AgentPlaybookVersion[];
+	activePlaybookVersion: number;
+	legacyPlaybooks?: LegacyArchivedPlaybook[];
+	whales: WhaleWallet[];
+	whaleSignals: WhaleSignal[];
+	scraperState: WhaleScraperState;
+	serverAutomation: ServerAutomationState;
+	lastHunterScanAt: number | null;
+	lastResearcherTrendAt: number | null;
+	lastResearcherNewsAt: number | null;
+	lastAnalystScanAt: number | null;
+	lastSupervisorMarketAt: number | null;
 }

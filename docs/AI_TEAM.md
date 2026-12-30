@@ -3,7 +3,7 @@
 **Product:** King Trade  
 **Design version:** 3.3  
 **Date:** 2026-12-31  
-**Status:** Design — planned, **not yet implemented**. It replaces the ten-module design in [AI_AGENT.md](AI_AGENT.md) (design v2.2), which is what runs in v1.6.0 today. The implementation is Phase 5 of [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md).
+**Status:** Implemented in v3.0.0 (Phase 5 of [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md)). It replaces the legacy ten-module AI Trading Room; the TEAM-0 data-source check results are recorded in section 6.
 
 ---
 
@@ -333,6 +333,25 @@ In this order; everything else is optional:
 
 Without a key, every feature still works with a clear *not verified* or *unavailable* marker, and without `OPENROUTER_API_KEY` the whole team runs in simulation mode.
 
+### Data-source check (TEAM-0, verified with real requests on 2026-12-31)
+
+| Source | Request checked | Result | Notes recorded |
+| --- | --- | --- | --- |
+| DexScreener | `GET /latest/dex/tokens/{mint}` | **Works** (HTTP 200) | Returns Solana pairs with price, liquidity, 24h volume, market cap, pool address and social links; used for pool lookup and token enrichment. |
+| GeckoTerminal OHLCV | `GET /api/v2/networks/solana/pools/{pool}/ohlcv/minute?aggregate=15` | **Works** (HTTP 200, keyless) | Candles returned newest first; the client sorts them by time. Pool address comes from DexScreener. |
+| pump.fun frontend API | `GET /coins/latest` | **Unavailable** (HTTP 404) | The v3 frontend API no longer exposes `/coins/latest`. |
+| | `GET /coins/currently-live` | **Works** (HTTP 200) | Returns the live token list with `mint`, `creator`, `created_timestamp` (ms), `twitter`/`telegram`/`website`, `usd_market_cap`, `virtual_sol_reserves`, `bonding_curve`, `complete` and `pump_swap_pool`. Used as the primary pump.fun source; `/coins/latest` stays as a fallback only. |
+| Raydium API v3 | `GET /pools/info/list?poolType=standard&poolSortField=createdTime` | **Unavailable** (HTTP 500) | `poolSortField=createdTime` is rejected (`query poolSortField type error`). |
+| | `GET /pools/info/list?poolType=standard&poolSortField=volume24h&sortType=desc` | **Works** (HTTP 200) | Used instead; rows include `mintA`/`mintB` objects, `id`, `tvl` and `day.volumeQuote`, and are enriched through DexScreener for price and liquidity. |
+| Jupiter Token API v2 | `GET /tokens/v2/tag?query=verified` and `GET /tokens/v2/recent` | **Works** (HTTP 200) | The verified catalog already feeds the market list; `/tokens/v2/recent` supplies recent catalog entries and falls back to the most active verified tokens. |
+| CoinGecko trending | `GET /api/v3/search/trending` | **Works** (HTTP 200, keyless) | Symbol/name are matched against the Solana catalog to obtain a mint; `COINGECKO_API_KEY` raises limits when set. |
+| RSS news | CoinDesk RSS and Cointelegraph RSS | **Works** (HTTP 200, keyless) | Parsed as RSS items for the Researcher and bad-news alerts; feeds without a response are reported as unavailable, never invented. |
+| Helius RPC holder/developer checks | `getTokenSupply`, `getTokenLargestAccounts`, `getTokenAccountsByOwner` | **Not verified in this check** | No `SOLANA_RPC_URL`/`HELIUS_API_KEY` was configured in the check environment. The code reports every check as *not verified* and rejects the token unless the user explicitly allows unverified tokens; the RPC parsing is covered by unit tests with fixtures. Liquidity-lock evidence is not assumed from graduation; unknown remains `null` (not verified). |
+| Web search (Brave/Exa/Tavily) | provider search endpoint | **Not configured in this check** | Without a key the Researcher receives `available: false` and records the check in `checksUnavailable`; it never invents a verdict. |
+| Birdeye OHLCV | `GET /defi/ohlcv` | Optional, not configured | Only called as a candle fallback when `BIRDEYE_API_KEY` is set. |
+| CoinMarketCap trending | `GET /v1/cryptocurrency/listings/latest` | Optional, not configured | Only called when `CMC_API_KEY` is set. |
+| X API | recent search | Optional, not configured | Pay-per-use; never required for the team to run. |
+
 ### 6.1 pump.fun integration
 
 pump.fun is the **primary source of new tokens** for the Hunter and supplies the first data about each one.
@@ -646,7 +665,7 @@ interface IntrospectionReport {    // produced by the Coach on request
 | Endpoint | Status | Method | Function | AI quota |
 | --- | --- | --- | --- | --- |
 | `/api/agent/models` | kept | `GET` | OpenRouter model catalog | no |
-| `/api/agent/run` | new | `POST` | Run one agent now (`{ agent, symbol? }`); the scheduler picks up the result | yes, from 1 action |
+| `/api/agent/run` | implemented | `POST` | Run one agent now (`{ agent, symbol? }`); the scheduler picks up the result | yes, from 1 action per live call |
 | `/api/agent/decisions/[id]/approve` and `/reject` | new | `POST` | Approve or reject a decision that waits for the user in semi-auto mode; approval is executed by the server | no |
 | `/api/agent/positions/[id]/watch` | new | `POST` | Turn **Let the team watch this position** on or off for a position the user opened; the plan is created on the next tick | no (the plan costs up to 2 actions) |
 | `/api/agent/positions/[id]/review` | new | `POST` | Ask the team to review a position, including an AI comment on a manual close | yes, up to 3 actions |

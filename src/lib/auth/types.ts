@@ -2,7 +2,7 @@ export type UserRole = 'admin' | 'user';
 export type UserStatus = 'pending' | 'approved' | 'suspended';
 
 export interface UserLimits {
-	/** Maximum AI actions (scan, wallet analysis, debate, weekly review) per day. */
+	/** Maximum AI actions (one per live agent call) per day. */
 	dailyAiRuns: number;
 	/** Maximum estimated OpenRouter cost (USD) per day. */
 	dailyAiCostUsd: number;

@@ -3,8 +3,49 @@
 		{
 			"version": "Unreleased",
 			"date": null,
-			"title": "",
-			"changes": []
+			"title": "AI Trading Team",
+			"changes": [
+				{
+					"type": "added",
+					"text": "Six-agent AI Trading Team at /agent with four tabs: Team (six agent cards with switches, Supervisor pauses and reasons, models and recent outputs, plus a live activity feed of signals, decisions and code-filter rejections), Decisions (every Supervisor decision with each agent's inputs, mechanical validation, execution status, approval buttons and expiry countdown, plus watched-position plans, take-profit steps, virtual stop-loss and reviews) and Playbook and Settings tabs."
+				},
+				{
+					"type": "added",
+					"text": "Agent pipeline and server executor: Hunter (pump.fun currently-live primary, Raydium and Jupiter sources, DexScreener enrichment, three deterministic hard filters, optional whale input off by default) → Researcher (news, trending, web search) → Analyst only with real GeckoTerminal/Birdeye candles → Advocate → Supervisor. Skipped stages are recorded, proposals resume after an interruption, one active proposal per token with a 60-minute cooldown, and only the Supervisor's mechanically validated decisions reach the shared paper-trading engine in advisory, semi-auto (30-minute approval expiry) or auto-paper mode."
+				},
+				{
+					"type": "added",
+					"text": "Playbook and Coach: built-in initial playbook (version 1) with the previous risk values written into its rules, up to 8 active rules per agent, editable rules saved as new versions, rollback, and a manual Coach introspection covering every position closed since the last introspection, weighing the user's ratings and comments with result and process, and proposing a playbook revision with approve/reject or auto-apply."
+				},
+				{
+					"type": "added",
+					"text": "Position plans and reviews: team positions get take-profit steps and a virtual stop-loss; user-opened positions can opt in with Let the team watch this position in the dashboard and the terminal's position list. Price triggers start reviews and never sell by themselves; bad-news alerts from the Researcher produce emergency-exit decisions for watched positions; two team-closed losses in a row trigger a 60-minute pause on new entries while manual closes are ignored."
+				},
+				{
+					"type": "added",
+					"text": "Real market data and token resolution: GET /api/ohlcv with GeckoTerminal primary, optional Birdeye fallback and a source flag; shared indicator library (RSI, VWAP, moving averages, volume profile, approximate order flow); market regime and active capital with breadth, volatility and major-coin trends; GET /api/tokens?mints= resolves any mint through DexScreener or pump.fun and the client merges resolved tokens into positions, orders, proposals and the watchlist so new tokens can be shown, paper-traded and valued."
+				},
+				{
+					"type": "added",
+					"text": "Agent state schema version 2 with an idempotent migration from the ten-module state: team switched off, active playbook replaced by the initial playbook with the user's previous risk values in its rules, old playbooks archived read-only, cost limits moved to the LLM budget, last weekly review time used as the first introspection boundary, weekly reviews kept as legacy read-only reports and whale lists kept."
+				},
+				{
+					"type": "changed",
+					"text": "Server automation rewritten around the team loop: limit orders, watch plans, price-trigger reviews and bad-news alerts first, then the Supervisor market check, scheduled Hunter/Researcher/Analyst scans and pending proposals under a per-user time and quota budget; whale scrapper and webhook run only when Use whale signals is on. The weekly retrospective is removed and the Coach runs only on request."
+				},
+				{
+					"type": "changed",
+					"text": "Dashboard and terminal integration: the position detail shows the opening and closing decision links, the team watch toggle, take-profit steps, virtual stop-loss and reviews, and Ask the AI team comments next to the rating on a closed position; DecisionCard links to the decision in the AI Trading Team; Reset account restores the initial playbook and clears every playbook version and introspection report while keeping team settings and whale lists."
+				},
+				{
+					"type": "removed",
+					"text": "The legacy ten-module AI Trading Room routes (scan-opportunities, debate-trade, analyze-wallet, whale-analyze, weekly-review), docs/AI_AGENT.md and the legacy Bull/Bear/Chair UI flow were removed; the whale routes remain."
+				},
+				{
+					"type": "security",
+					"text": "Prompt-injection defenses and cost controls: untrusted token, news, search and social content is sanitized and wrapped in delimiter blocks, external instructions are never acted on, every agent answer is strictly JSON-validated with one retry then treated as no result, no agent can call tools, and LLM calls obey per-call/per-day budgets and the daily AI action quota."
+				}
+			]
 		},
 		{
 			"version": "2.0.0",

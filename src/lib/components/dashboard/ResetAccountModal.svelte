@@ -75,11 +75,11 @@
 						<Trash2 class="h-3.5 w-3.5" /> Deleted
 					</div>
 					<ul class="space-y-1 text-[11px] leading-relaxed text-slate-300">
-						<li>Open and closed positions, fills and ratings</li>
+						<li>Open and closed positions, fills, closing comments and ratings</li>
 						<li>Open orders and order events</li>
 						<li>Cash ledger and equity history</li>
-						<li>Playbook versions, pending reviews and weekly reviews</li>
-						<li>Team activity (debates, opportunities and signals)</li>
+						<li>Playbook versions, introspection reports and pending revisions</li>
+						<li>Team activity: signals, proposals, decisions, position plans and reviews</li>
 					</ul>
 				</div>
 				<div class="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3">
@@ -88,16 +88,17 @@
 					</div>
 					<ul class="space-y-1 text-[11px] leading-relaxed text-slate-300">
 						<li>Watchlist, selected token and timeframe</li>
-						<li>AI settings: agents, models, schedules and guardrails</li>
-						<li>Whale list</li>
-						<li>LLM budget settings</li>
+						<li>AI settings: agent switches, models, schedules and execution mode</li>
+						<li>LLM budget settings and introspection apply mode</li>
+						<li>Whale list (used only when Use whale signals is on)</li>
 					</ul>
 				</div>
 			</div>
 
 			<div class="mt-4 rounded-xl border border-slate-800 bg-[#080d14] px-3 py-2.5 text-[11px] text-slate-400">
 				The account restarts from <strong class="font-mono text-slate-200">10,000 USDC</strong> recorded as
-				an initial deposit, the initial playbook (version 1) is restored and the team is switched off.
+				an initial deposit, the initial playbook (version 1) is restored with no older versions or introspection
+				reports, and the AI Trading Team is switched off until you switch it on again.
 			</div>
 
 			<div class="mt-4 flex flex-wrap items-center justify-end gap-2">

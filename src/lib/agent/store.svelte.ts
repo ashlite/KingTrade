@@ -1,223 +1,307 @@
 import { store } from '#lib/store.svelte.ts';
+import { apiFetch, readApiError } from '#lib/api.ts';
+import { CloudStateSync } from '#lib/cloudState.svelte.ts';
+import { authStore } from '#lib/auth.svelte.ts';
+import { formatPrice, formatUsdc } from '#lib/market.ts';
 import {
-	DEFAULT_AUTOMATION,
-	DEFAULT_GUARDRAILS,
-	DEFAULT_WHALES,
+	ALL_AGENT_IDS,
+	DEFAULT_HUNTER_THRESHOLDS,
+	DEFAULT_LLM_BUDGET,
+	DEFAULT_MARKET_STATE,
+	DEFAULT_SCHEDULES,
 	DEFAULT_WHALE_SCRAPER_STATE,
-	DISCOVERY_INTERVAL_PRESETS,
+	DEFAULT_WHALES,
 	FALLBACK_OPENROUTER_MODELS,
-	INITIAL_PLAYBOOK,
 	ROUTING_PRESETS,
+	SCHEDULE_PRESETS,
 	WHALE_SCRAPER_INTERVAL_MS,
 	WHALE_SCRAPER_WALLET_LIMIT,
 	buildRoutingPreset,
-	discoveryIntensityLabel,
-	normalizeReviewDay,
-	normalizeRoutingPreset,
-	resolveDiscoveryIntervalMinutes
+	getActivePlaybook,
+	normalizeRoutingPreset
 } from './defaults.ts';
+import { createInitialPlaybook } from './initialPlaybook.ts';
+import { isAgentStateV2, migrateAgentState, normalizeAgentStateV2, resetAgentStateForAccountReset } from './migrate.ts';
 import type {
-	AgentModuleId,
-	AgentStance,
-	AutomationConfig,
-	DebateRun,
+	AgentDecision,
+	AgentExecutionMode,
+	AgentId,
+	AgentOverride,
+	AgentPlaybookRule,
+	AgentPlaybookVersion,
+	AgentSignal,
+	AgentStateV2,
 	DiscoveryIntensity,
-	GuardrailsConfig,
+	FilterLogEntry,
+	HunterThresholds,
+	IntrospectionApplyMode,
+	IntrospectionReport,
+	LlmBudget,
 	ModuleModelConfig,
 	OpenRouterModelInfo,
-	OpportunityCandidate,
-	PlaybookVersion,
+	PositionPlan,
+	PositionReview,
+	ProposalStageRecord,
 	RoutingPreset,
 	ServerAutomationState,
-	WalletAnalysisReport,
-	WeeklyReviewReport,
+	SpendLogEntry,
+	TeamAgentConfig,
+	TeamMarketState,
+	TeamSchedules,
+	TradeProposal,
 	WhaleScraperState,
 	WhaleSignal,
 	WhaleWallet
 } from './types.ts';
-import { formatPrice, formatUsdc } from '#lib/market.ts';
-import { apiFetch, readApiError } from '#lib/api.ts';
-import { CloudStateSync } from '#lib/cloudState.svelte.ts';
-import { authStore } from '#lib/auth.svelte.ts';
-import { debateRunToPositionDecision } from '#lib/trading/legacy.ts';
 
 const AGENT_STORAGE_KEY = 'king-trade-agent-v1';
 const VALID_ROUTING_PRESETS: RoutingPreset[] = ['economy', 'balanced', 'pro', 'custom'];
 
-interface PersistedAgentState {
-	autoTraderEnabled: boolean;
-	routingPreset: RoutingPreset;
-	moduleConfigs: Record<AgentModuleId, ModuleModelConfig>;
-	automation: AutomationConfig;
-	guardrails: GuardrailsConfig;
-	whales: WhaleWallet[];
-	whaleSignals: WhaleSignal[];
-	opportunities: OpportunityCandidate[];
-	debateRuns: DebateRun[];
-	playbooks: PlaybookVersion[];
-	activePlaybookVersion: number;
-	weeklyReviews: WeeklyReviewReport[];
-	lastDiscoveryAt?: number | null;
-	lastDiscoverySummary?: string | null;
-	nextDiscoveryAt?: number | null;
-	discoveryPausedUntil?: number | null;
-	lastWeeklyReviewAt?: number | null;
-	nextWeeklyReviewAt?: number | null;
-	scraperState?: WhaleScraperState;
-	serverAutomation?: ServerAutomationState;
-}
+type PersistedAgentState = AgentStateV2;
 
 function todayWibDate(now: number = Date.now()): string {
 	return new Date(now + 7 * 3_600_000).toISOString().slice(0, 10);
 }
 
-function nextWibMidnight(now: number = Date.now()): number {
-	const wibOffset = 7 * 3_600_000;
-	const dayMs = 86_400_000;
-	const startOfDayWib = Math.floor((now + wibOffset) / dayMs) * dayMs - wibOffset;
-	return startOfDayWib + dayMs;
+function startOfWibDay(now: number): number {
+	return Math.floor((now + 7 * 3_600_000) / 86_400_000) * 86_400_000 - 7 * 3_600_000;
+}
+
+function clone<T>(value: T): T {
+	return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function clamp(value: unknown, min: number, max: number, fallback: number): number {
+	const num = Number(value);
+	if (!Number.isFinite(num)) return fallback;
+	return Math.max(min, Math.min(max, num));
 }
 
 class AgentStore {
-	autoTraderEnabled = $state(false);
+	// Settings
+	teamEnabled = $state(false);
+	executionMode = $state<AgentExecutionMode>('semi-auto');
+	agents = $state<Record<AgentId, TeamAgentConfig>>({
+		supervisor: { enabled: true },
+		hunter: { enabled: true },
+		researcher: { enabled: true },
+		analyst: { enabled: true },
+		advocate: { enabled: true },
+		coach: { enabled: true }
+	});
+	routingPreset = $state<RoutingPreset>('balanced');
+	moduleConfigs = $state<Record<AgentId, ModuleModelConfig>>(structuredClone(ROUTING_PRESETS.balanced));
+	schedules = $state<TeamSchedules>({ ...DEFAULT_SCHEDULES });
+	hunterThresholds = $state<HunterThresholds>({ ...DEFAULT_HUNTER_THRESHOLDS });
+	hunterUseWhaleSignals = $state(false);
+	llmBudget = $state<LlmBudget>({ ...DEFAULT_LLM_BUDGET });
+	introspectionApplyMode = $state<IntrospectionApplyMode>('review-and-approve');
+
+	// Supervisor-controlled state
+	market = $state<TeamMarketState>({ ...DEFAULT_MARKET_STATE });
+	overrides = $state<Partial<Record<AgentId, AgentOverride>>>({});
+	tradingPausedUntil = $state<number | null>(null);
+	pauseReason = $state<string | null>(null);
+	lossStreak = $state(0);
+
+	// Team activity
+	signals = $state<AgentSignal[]>([]);
+	proposals = $state<TradeProposal[]>([]);
+	filterLog = $state<FilterLogEntry[]>([]);
+	spendLog = $state<SpendLogEntry[]>([]);
+	decisions = $state<AgentDecision[]>([]);
+	positionPlans = $state<PositionPlan[]>([]);
+	reviews = $state<PositionReview[]>([]);
+	introspections = $state<IntrospectionReport[]>([]);
+	lastIntrospectionAt = $state<number | null>(null);
+	playbooks = $state<AgentPlaybookVersion[]>([createInitialPlaybook()]);
+	activePlaybookVersion = $state(1);
+	legacyPlaybooks = $state<Array<{ version: number; createdAt: number; note: string; rules: Array<{ targetModule?: string; rule: string }> }> | undefined>(undefined);
+
+	// Whale data (kept as an optional Hunter input)
+	whales = $state<WhaleWallet[]>(structuredClone(DEFAULT_WHALES));
+	whaleSignals = $state<WhaleSignal[]>([]);
+	scraperState = $state<WhaleScraperState>({ ...DEFAULT_WHALE_SCRAPER_STATE });
+	serverAutomation = $state<ServerAutomationState>({});
+
+	lastHunterScanAt = $state<number | null>(null);
+	lastResearcherTrendAt = $state<number | null>(null);
+	lastResearcherNewsAt = $state<number | null>(null);
+	lastAnalystScanAt = $state<number | null>(null);
+	lastSupervisorMarketAt = $state<number | null>(null);
+
+	// UI/async state
 	openRouterConfigured = $state(false);
 	modelsSource = $state<'live' | 'fallback'>('fallback');
 	modelsUpdatedAt = $state<number | null>(null);
 	modelsStale = $state(false);
 	modelsRefreshing = $state(false);
 	availableModels = $state<OpenRouterModelInfo[]>([...FALLBACK_OPENROUTER_MODELS]);
-
-	routingPreset = $state<RoutingPreset>('balanced');
-	moduleConfigs = $state<Record<AgentModuleId, ModuleModelConfig>>(
-		structuredClone(ROUTING_PRESETS.balanced)
-	);
-	automation = $state<AutomationConfig>({ ...DEFAULT_AUTOMATION });
-	guardrails = $state<GuardrailsConfig>({ ...DEFAULT_GUARDRAILS });
-
-	whales = $state<WhaleWallet[]>(structuredClone(DEFAULT_WHALES));
-	whaleSignals = $state<WhaleSignal[]>([]);
-	opportunities = $state<OpportunityCandidate[]>([]);
-	debateRuns = $state<DebateRun[]>([]);
-	playbooks = $state<PlaybookVersion[]>([structuredClone(INITIAL_PLAYBOOK)]);
-	activePlaybookVersion = $state<number>(1);
-	weeklyReviews = $state<WeeklyReviewReport[]>([]);
-	walletReport = $state<WalletAnalysisReport | null>(null);
-
-	lastDiscoveryAt = $state<number | null>(null);
-	lastDiscoverySummary = $state<string | null>(null);
-	nextDiscoveryAt = $state<number | null>(null);
 	nowMs = $state(Date.now());
-	discoveryPausedUntil = $state<number | null>(null);
-	autoCycleActive = $state(false);
-	lastWeeklyReviewAt = $state<number | null>(null);
-	nextWeeklyReviewAt = $state<number | null>(null);
-	serverAutomation = $state<ServerAutomationState>({});
 
-	scraperState = $state<WhaleScraperState>({ ...DEFAULT_WHALE_SCRAPER_STATE });
 	scraperRunning = $state(false);
-	analyzingSignalId = $state<string | null>(null);
-
-	scanning = $state(false);
-	debating = $state(false);
-	analyzingWallet = $state(false);
-	reviewingWeekly = $state(false);
+	introspecting = $state(false);
+	runningAgent = $state<AgentId | null>(null);
+	busyDecisionId = $state<string | null>(null);
+	busyPositionId = $state<string | null>(null);
+	playbookSaving = $state(false);
 
 	private hydrated = false;
 	private readyForScheduling = false;
-	private schedulerTimer: ReturnType<typeof setInterval> | null = null;
+	private clockTimer: ReturnType<typeof setInterval> | null = null;
 	private cloudSync: CloudStateSync | null = null;
 	private uid = 'local';
 
 	activePlaybook = $derived(
-		this.playbooks.find((p) => p.version === this.activePlaybookVersion) ?? this.playbooks[0]
+		this.playbooks.find((book) => book.version === this.activePlaybookVersion) ??
+			this.playbooks[0] ??
+			createInitialPlaybook()
 	);
 
-	dailyLlmCostUsd = $derived(
-		this.debateRuns
-			.filter((r) => r.timestamp >= this.nowMs - 86_400_000)
-			.reduce((sum, r) => sum + (r.usage.estimatedCostUsd || 0), 0)
-	);
-
-	discoveryIntervalMinutes = $derived(resolveDiscoveryIntervalMinutes(this.automation));
-	discoveryIntervalMs = $derived(this.discoveryIntervalMinutes * 60_000);
-	discoveryIntensityText = $derived(discoveryIntensityLabel(this.automation));
-	openPositionsCount = $derived(store.positions.length);
-
-	autoDiscoveryStatus = $derived.by(() => {
-		const open = store.positions.length;
-		const max = this.guardrails.maxConcurrentPositions;
-		const now = this.nowMs;
-		if (!this.autoTraderEnabled) {
-			return {
-				state: 'off' as const,
-				label: 'Auto-Trader OFF',
-				detail: 'Turn on Auto-Trader to start periodic opportunity discovery.',
-				nextAt: null as number | null
-			};
+	activeRulesByAgent = $derived.by(() => {
+		const map = {} as Record<AgentId, string[]>;
+		for (const agentId of ALL_AGENT_IDS) {
+			map[agentId] = this.activePlaybook.rules
+				.filter((rule) => rule.targetAgent === agentId)
+				.map((rule) => rule.rule);
 		}
-		if (!this.automation.dailyScanEnabled) {
-			return {
-				state: 'paused' as const,
-				label: 'Automatic Discovery Disabled',
-				detail: 'Enable Automatic Discovery in the Model & Guardrails tab.',
-				nextAt: null as number | null
-			};
-		}
-		if (this.discoveryPausedUntil && this.discoveryPausedUntil > now) {
-			return {
-				state: 'paused' as const,
-				label: 'Discovery Paused (AI Quota)',
-				detail: 'The daily AI quota or cost limit is exhausted. Automatic discovery resumes after the 00:00 WIB reset.',
-				nextAt: this.discoveryPausedUntil
-			};
-		}
-		const quotaReason = this.quotaBlockedReason();
-		if (quotaReason) {
-			return {
-				state: 'paused' as const,
-				label: 'Discovery Paused (AI Quota)',
-				detail: quotaReason,
-				nextAt: this.nextDiscoveryAt
-			};
-		}
-		if (
-			this.guardrails.maxDailyCostUsd > 0 &&
-			this.dailyLlmCostUsd >= this.guardrails.maxDailyCostUsd
-		) {
-			return {
-				state: 'paused' as const,
-				label: 'Discovery Paused (LLM Budget)',
-				detail: `Today's LLM cost ($${this.dailyLlmCostUsd.toFixed(4)}) has reached the $${this.guardrails.maxDailyCostUsd.toFixed(2)} limit.`,
-				nextAt: this.nextDiscoveryAt
-			};
-		}
-		if (open >= max) {
-			return {
-				state: 'paused' as const,
-				label: `Position Slots Full (${open}/${max})`,
-				detail: 'Discovery waits until one of the open positions is closed.',
-				nextAt: this.nextDiscoveryAt
-			};
-		}
-		if (this.scanning || this.autoCycleActive || this.debating) {
-			return {
-				state: 'running' as const,
-				label: 'Discovery Running',
-				detail: 'Scanning opportunities and evaluating candidates...',
-				nextAt: this.nextDiscoveryAt
-			};
-		}
-		return {
-			state: 'active' as const,
-			label: 'Automatic Discovery Active',
-			detail: `${this.discoveryIntensityText} intensity • every ${this.discoveryIntervalMinutes} minutes • ${open}/${max} position slots used`,
-			nextAt: this.nextDiscoveryAt
-		};
+		return map;
 	});
+
+	todayLlmCostUsd = $derived.by(() => {
+		const start = startOfWibDay(this.nowMs);
+		return this.spendLog
+			.filter((entry) => entry.at >= start && entry.at <= this.nowMs)
+			.reduce((sum, entry) => sum + Math.max(0, Number(entry.costUsd) || 0), 0);
+	});
+
+	pendingApprovals = $derived(
+		this.decisions.filter(
+			(decision) =>
+				decision.approval === 'pending' &&
+				(!decision.expiresAt || decision.expiresAt > this.nowMs)
+		)
+	);
+
+	tradingPausedNow = $derived(
+		typeof this.tradingPausedUntil === 'number' && this.tradingPausedUntil > this.nowMs
+	);
 
 	whaleScraperNextAt = $derived(
 		this.scraperState.lastRunAt ? this.scraperState.lastRunAt + WHALE_SCRAPER_INTERVAL_MS : null
 	);
+
+	/** Builds the persisted schema v2 state object from the reactive fields. */
+	getState(): AgentStateV2 {
+		return {
+			schemaVersion: 2,
+			teamEnabled: this.teamEnabled,
+			executionMode: this.executionMode,
+			agents: clone(this.agents),
+			moduleConfigs: clone(this.moduleConfigs),
+			routingPreset: this.routingPreset,
+			schedules: { ...this.schedules },
+			hunterThresholds: { ...this.hunterThresholds },
+			hunterUseWhaleSignals: this.hunterUseWhaleSignals,
+			llmBudget: { ...this.llmBudget },
+			introspectionApplyMode: this.introspectionApplyMode,
+			market: { ...this.market },
+			overrides: clone(this.overrides),
+			tradingPausedUntil: this.tradingPausedUntil,
+			pauseReason: this.pauseReason,
+			lossStreak: this.lossStreak,
+			signals: clone(this.signals).slice(0, 100),
+			proposals: clone(this.proposals).slice(0, 40),
+			filterLog: clone(this.filterLog).slice(0, 80),
+			spendLog: clone(this.spendLog).slice(0, 300),
+			decisions: clone(this.decisions).slice(0, 100),
+			positionPlans: clone(this.positionPlans),
+			reviews: clone(this.reviews).slice(0, 60),
+			introspections: clone(this.introspections).slice(0, 20),
+			lastIntrospectionAt: this.lastIntrospectionAt,
+			playbooks: clone(this.playbooks).slice(0, 20),
+			activePlaybookVersion: this.activePlaybookVersion,
+			...(this.legacyPlaybooks && this.legacyPlaybooks.length > 0
+				? { legacyPlaybooks: clone(this.legacyPlaybooks).slice(0, 20) }
+				: {}),
+			whales: clone(this.whales).slice(0, WHALE_SCRAPER_WALLET_LIMIT),
+			whaleSignals: clone(this.whaleSignals).slice(0, 30),
+			scraperState: { ...this.scraperState },
+			serverAutomation: clone(this.serverAutomation),
+			lastHunterScanAt: this.lastHunterScanAt,
+			lastResearcherTrendAt: this.lastResearcherTrendAt,
+			lastResearcherNewsAt: this.lastResearcherNewsAt,
+			lastAnalystScanAt: this.lastAnalystScanAt,
+			lastSupervisorMarketAt: this.lastSupervisorMarketAt
+		};
+	}
+
+	applyState(state: AgentStateV2): void {
+		const plain = clone(state);
+		this.teamEnabled = plain.teamEnabled;
+		this.executionMode = plain.executionMode;
+		this.agents = plain.agents;
+		this.moduleConfigs = plain.moduleConfigs;
+		this.routingPreset = plain.routingPreset;
+		this.schedules = plain.schedules;
+		this.hunterThresholds = plain.hunterThresholds;
+		this.hunterUseWhaleSignals = plain.hunterUseWhaleSignals;
+		this.llmBudget = plain.llmBudget;
+		this.introspectionApplyMode = plain.introspectionApplyMode;
+		this.market = plain.market;
+		this.overrides = plain.overrides ?? {};
+		this.tradingPausedUntil = plain.tradingPausedUntil;
+		this.pauseReason = plain.pauseReason;
+		this.lossStreak = plain.lossStreak;
+		this.signals = plain.signals;
+		this.proposals = plain.proposals;
+		this.filterLog = plain.filterLog ?? [];
+		this.spendLog = plain.spendLog ?? [];
+		this.decisions = plain.decisions;
+		this.positionPlans = plain.positionPlans;
+		this.reviews = plain.reviews;
+		this.introspections = plain.introspections;
+		this.lastIntrospectionAt = plain.lastIntrospectionAt;
+		this.playbooks = plain.playbooks;
+		this.activePlaybookVersion = plain.activePlaybookVersion;
+		this.legacyPlaybooks = plain.legacyPlaybooks;
+		this.whales = plain.whales;
+		this.whaleSignals = plain.whaleSignals;
+		this.scraperState = plain.scraperState;
+		this.serverAutomation = plain.serverAutomation ?? {};
+		this.lastHunterScanAt = plain.lastHunterScanAt;
+		this.lastResearcherTrendAt = plain.lastResearcherTrendAt;
+		this.lastResearcherNewsAt = plain.lastResearcherNewsAt;
+		this.lastAnalystScanAt = plain.lastAnalystScanAt;
+		this.lastSupervisorMarketAt = plain.lastSupervisorMarketAt;
+		this.resolveProposalTokens();
+	}
+
+	/** Applies a schema v2 state returned by a server endpoint (does not mark it dirty). */
+	applyServerState(raw: Record<string, unknown>): void {
+		const normalized = normalizeAgentStateV2(raw, Date.now());
+		this.applyState(normalized);
+		this.save({ skipCloud: true });
+	}
+
+	private applyServerSnapshot(body: {
+		agentState?: Record<string, unknown>;
+		tradingState?: Record<string, unknown>;
+	}): void {
+		if (body.agentState) this.applyServerState(body.agentState);
+		if (body.tradingState) {
+			store.applyRemoteSnapshot(body.tradingState);
+		}
+	}
+
+	private resolveProposalTokens(): void {
+		const mints = new Set<string>();
+		for (const proposal of this.proposals) {
+			if (proposal.status === 'pending' && proposal.mint) mints.add(proposal.mint);
+		}
+		for (const plan of this.positionPlans) if (plan.mint) mints.add(plan.mint);
+		if (mints.size > 0) void store.resolveTokenMints([...mints]);
+	}
 
 	init() {
 		if (this.hydrated || typeof window === 'undefined') return;
@@ -227,7 +311,7 @@ class AgentStore {
 		this.cloudSync = new CloudStateSync({
 			section: 'agent',
 			namespace: this.uid,
-			getPayload: () => this.serializeState() as unknown as Record<string, unknown>,
+			getPayload: () => this.getState() as unknown as Record<string, unknown>,
 			applyPayload: (data) => this.applyRemoteState(data)
 		});
 		this.cloudSync.init();
@@ -239,248 +323,60 @@ class AgentStore {
 	}
 
 	private async bootstrapAfterCloud(): Promise<void> {
-		// Wait until the cloud state has been applied/decided so the model catalog does not
-		// overwrite the user's custom configuration from another device.
 		await this.cloudSync?.whenReady();
 		await this.fetchModels();
 		this.readyForScheduling = true;
 		this.ensureSchedulers();
 		void this.fetchWhaleScraperStatus();
-		// Whale signals, discovery, the Whale Scrapper and weekly reviews are processed by the server scheduler.
-		// The client only refreshes the clock for UI countdowns; CloudStateSync pulls automation state.
+		this.resolveProposalTokens();
 	}
 
-	/** Ensures the UI countdown clock runs (not an automation scheduler; automation lives on the server). */
 	ensureSchedulers(): void {
 		if (!this.hydrated || !this.readyForScheduling || typeof window === 'undefined') return;
-		if (this.schedulerTimer) return;
-		this.schedulerTimer = setInterval(() => this.onSchedulerTick(), 1000);
-		this.onSchedulerTick();
-	}
-
-	/** Stops the UI clock temporarily (e.g. when the user signs out). */
-	stopSchedulers(): void {
-		if (this.schedulerTimer) clearInterval(this.schedulerTimer);
-		this.schedulerTimer = null;
-	}
-
-	private onSchedulerTick(): void {
+		if (this.clockTimer) return;
+		this.clockTimer = setInterval(() => {
+			this.nowMs = Date.now();
+		}, 1000);
 		this.nowMs = Date.now();
 	}
 
-	private quotaBlockedReason(): string | null {
-		if (authStore.isMaster) return null;
-		const user = authStore.user;
-		if (!user) return null;
-		const usage = user.usage;
-		const limits = user.limits;
-		if (usage.date !== todayWibDate(this.nowMs)) return null;
-		if (usage.aiRuns >= limits.dailyAiRuns) {
-			return `The daily AI action quota is exhausted (${usage.aiRuns}/${limits.dailyAiRuns}). It resumes after the 00:00 WIB reset or after the Master Admin raises the limit.`;
-		}
-		if (usage.aiCostUsd >= limits.dailyAiCostUsd) {
-			return `The daily AI cost limit has been reached ($${usage.aiCostUsd.toFixed(4)} / $${limits.dailyAiCostUsd.toFixed(2)}).`;
-		}
-		return null;
+	stopSchedulers(): void {
+		if (this.clockTimer) clearInterval(this.clockTimer);
+		this.clockTimer = null;
 	}
 
-	private getAutoDiscoveryBlockReason(): string | null {
-		if (!this.automation.dailyScanEnabled) return 'Automatic discovery is disabled in Agent Settings.';
-		if (this.discoveryPausedUntil && this.discoveryPausedUntil > Date.now()) {
-			return 'The daily AI quota or cost limit is exhausted; discovery waits for the 00:00 WIB reset.';
-		}
-		const quotaReason = this.quotaBlockedReason();
-		if (quotaReason) return quotaReason;
-		if (
-			this.guardrails.maxDailyCostUsd > 0 &&
-			this.dailyLlmCostUsd >= this.guardrails.maxDailyCostUsd
-		) {
-			return 'The daily LLM budget has been reached.';
-		}
-		if (store.positions.length >= this.guardrails.maxConcurrentPositions) {
-			return `Open position slots are full (${store.positions.length}/${this.guardrails.maxConcurrentPositions}).`;
-		}
-		return null;
-	}
-
-	private pauseDiscoveryForQuota(code?: string): void {
-		if (code !== 'AI_RUN_LIMIT' && code !== 'AI_COST_LIMIT') return;
-		const resumeAt = nextWibMidnight();
-		this.discoveryPausedUntil = resumeAt;
-		this.nextDiscoveryAt = resumeAt;
-	}
-
-	rescheduleDiscovery(): void {
-		if (!this.autoTraderEnabled || !this.automation.dailyScanEnabled) {
-			this.nextDiscoveryAt = null;
-			return;
-		}
-		const interval = resolveDiscoveryIntervalMinutes(this.automation) * 60_000;
-		const now = Date.now();
-		this.discoveryPausedUntil = null;
-		this.nextDiscoveryAt = this.lastDiscoveryAt ? this.lastDiscoveryAt + interval : now;
-	}
-
-	applyDiscoverySettings(): void {
-		this.automation.scanIntervalMinutes = resolveDiscoveryIntervalMinutes(this.automation);
-		this.rescheduleDiscovery();
-		this.save();
-	}
-
-	setWeeklyReviewEnabled(enabled: boolean): void {
-		this.automation.weeklyReviewEnabled = enabled;
-		this.nextWeeklyReviewAt = null;
-		this.save();
-	}
-
-	setWeeklySchedule(patch: { weeklyReviewDay?: string; weeklyReviewHourWib?: number }): void {
-		if (typeof patch.weeklyReviewDay === 'string' && patch.weeklyReviewDay.trim()) {
-			this.automation.weeklyReviewDay = patch.weeklyReviewDay;
-		}
-		if (typeof patch.weeklyReviewHourWib === 'number' && Number.isFinite(patch.weeklyReviewHourWib)) {
-			this.automation.weeklyReviewHourWib = Math.max(
-				0,
-				Math.min(23, Math.round(patch.weeklyReviewHourWib))
-			);
-		}
-		// The server will recompute the next schedule from lastWeeklyReviewAt/the new settings.
-		this.nextWeeklyReviewAt = null;
-		this.save();
-	}
-
-	setDiscoveryIntensity(intensity: DiscoveryIntensity): void {
-		this.automation.discoveryIntensity = intensity;
-		if (intensity !== 'custom') {
-			this.automation.scanIntervalMinutes = DISCOVERY_INTERVAL_PRESETS[intensity];
-		}
-		this.applyDiscoverySettings();
-	}
-
-	/** Forces an agent state sync with the cloud (used by the manual sync button). */
 	async syncCloudNow(): Promise<void> {
 		if (!this.hydrated && typeof window !== 'undefined') this.init();
 		await this.cloudSync?.whenReady();
 		await this.cloudSync?.flush();
 	}
 
-	private serializeState(): PersistedAgentState {
-		return {
-			autoTraderEnabled: this.autoTraderEnabled,
-			routingPreset: this.routingPreset,
-			moduleConfigs: this.moduleConfigs,
-			automation: this.automation,
-			guardrails: this.guardrails,
-			whales: this.whales,
-			whaleSignals: this.whaleSignals.slice(0, 30),
-			opportunities: this.opportunities.slice(0, 20),
-			debateRuns: this.debateRuns.slice(0, 40),
-			playbooks: this.playbooks.slice(0, 20),
-			activePlaybookVersion: this.activePlaybookVersion,
-			weeklyReviews: this.weeklyReviews.slice(0, 12),
-			lastDiscoveryAt: this.lastDiscoveryAt,
-			lastDiscoverySummary: this.lastDiscoverySummary,
-			nextDiscoveryAt: this.nextDiscoveryAt,
-			discoveryPausedUntil: this.discoveryPausedUntil,
-			lastWeeklyReviewAt: this.lastWeeklyReviewAt,
-			nextWeeklyReviewAt: this.nextWeeklyReviewAt,
-			scraperState: this.scraperState,
-			serverAutomation: this.serverAutomation
-		};
+	private async flushBeforeServerCall(): Promise<void> {
+		await this.syncCloudNow();
 	}
 
-	private applyPersistedData(p: Partial<PersistedAgentState>): void {
-		if (typeof p.autoTraderEnabled === 'boolean') this.autoTraderEnabled = p.autoTraderEnabled;
-		if (p.routingPreset) {
-			// Accepts both the current English preset identifiers and the legacy Indonesian ones.
-			const preset = normalizeRoutingPreset(p.routingPreset);
-			if (preset && VALID_ROUTING_PRESETS.includes(preset)) {
-				this.routingPreset = preset;
-			}
+	private save(options: { skipCloud?: boolean } = {}) {
+		if (typeof window === 'undefined') return;
+		try {
+			localStorage.setItem(this.storageKey(), JSON.stringify(this.getState()));
+		} catch {
+			// Ignore quota errors
 		}
-		if (p.moduleConfigs && typeof p.moduleConfigs === 'object' && !Array.isArray(p.moduleConfigs)) {
-			this.moduleConfigs = { ...structuredClone(ROUTING_PRESETS.balanced), ...p.moduleConfigs };
-		}
-		if (p.automation && typeof p.automation === 'object') {
-			const stored = p.automation as Partial<AutomationConfig>;
-			if (stored.discoveryIntensity === undefined) {
-				// Legacy state migration: use the stored interval as custom mode when it differs from the default.
-				const storedInterval = Math.round(Number(stored.scanIntervalMinutes));
-				const useCustom =
-					Number.isFinite(storedInterval) &&
-					storedInterval > 0 &&
-					storedInterval !== DEFAULT_AUTOMATION.scanIntervalMinutes;
-				this.automation = {
-					...DEFAULT_AUTOMATION,
-					...stored,
-					discoveryIntensity: useCustom ? 'custom' : DEFAULT_AUTOMATION.discoveryIntensity,
-					scanIntervalMinutes: useCustom
-						? Math.max(5, Math.min(1440, storedInterval))
-						: DEFAULT_AUTOMATION.scanIntervalMinutes
-				};
-			} else {
-				this.automation = { ...DEFAULT_AUTOMATION, ...stored };
-			}
-			// Accepts both English day names and legacy Indonesian day names (e.g. "Minggu").
-			this.automation.weeklyReviewDay =
-				normalizeReviewDay(this.automation.weeklyReviewDay) ?? DEFAULT_AUTOMATION.weeklyReviewDay;
-			this.automation.scanIntervalMinutes = resolveDiscoveryIntervalMinutes(this.automation);
-		}
-		if (p.guardrails && typeof p.guardrails === 'object') {
-			this.guardrails = { ...DEFAULT_GUARDRAILS, ...p.guardrails };
-		}
-		if (Array.isArray(p.whales)) {
-			this.whales = p.whales.map((wallet) => ({
-				...wallet,
-				source: wallet.source ?? 'manual'
-			}));
-		}
-		if (Array.isArray(p.whaleSignals)) this.whaleSignals = p.whaleSignals;
-		if (Array.isArray(p.opportunities)) this.opportunities = p.opportunities;
-		if (Array.isArray(p.debateRuns)) this.debateRuns = p.debateRuns;
-		if (Array.isArray(p.playbooks) && p.playbooks.length > 0) this.playbooks = p.playbooks;
-		if (typeof p.activePlaybookVersion === 'number') {
-			this.activePlaybookVersion = p.activePlaybookVersion;
-		}
-		if (Array.isArray(p.weeklyReviews)) this.weeklyReviews = p.weeklyReviews;
-		if (typeof p.lastDiscoveryAt === 'number' || p.lastDiscoveryAt === null) {
-			this.lastDiscoveryAt = p.lastDiscoveryAt;
-		}
-		if (typeof p.lastDiscoverySummary === 'string' || p.lastDiscoverySummary === null) {
-			this.lastDiscoverySummary = p.lastDiscoverySummary;
-		}
-		if (typeof p.nextDiscoveryAt === 'number' || p.nextDiscoveryAt === null) {
-			this.nextDiscoveryAt = p.nextDiscoveryAt ?? null;
-		}
-		if (typeof p.discoveryPausedUntil === 'number' || p.discoveryPausedUntil === null) {
-			this.discoveryPausedUntil = p.discoveryPausedUntil ?? null;
-		}
-		if (typeof p.lastWeeklyReviewAt === 'number' || p.lastWeeklyReviewAt === null) {
-			this.lastWeeklyReviewAt = p.lastWeeklyReviewAt ?? null;
-		}
-		if (typeof p.nextWeeklyReviewAt === 'number' || p.nextWeeklyReviewAt === null) {
-			this.nextWeeklyReviewAt = p.nextWeeklyReviewAt ?? null;
-		}
-		if (p.scraperState && typeof p.scraperState === 'object') {
-			this.scraperState = { ...DEFAULT_WHALE_SCRAPER_STATE, ...p.scraperState };
-		}
-		if (p.serverAutomation && typeof p.serverAutomation === 'object') {
-			this.serverAutomation = p.serverAutomation;
-		}
-		if (this.whales.length > WHALE_SCRAPER_WALLET_LIMIT) {
-			this.whales = this.whales.slice(0, WHALE_SCRAPER_WALLET_LIMIT);
-		}
+		if (!options.skipCloud) this.cloudSync?.markLocalChange();
 	}
 
-	private applyRemoteState(data: Record<string, unknown>): void {
-		this.applyPersistedData(data as Partial<PersistedAgentState>);
+	private applyRemoteState(data: Record<string, unknown>): boolean {
+		const wasV2 = isAgentStateV2(data);
+		const migrated = migrateAgentState(data, Date.now());
+		this.applyState(migrated.state);
 		this.save({ skipCloud: true });
+		return !wasV2 && migrated.summary.fromVersion === 1;
 	}
 
 	private loadFromStorage() {
 		try {
 			const key = this.storageKey();
 			let raw = localStorage.getItem(key);
-			// One-time migration from the legacy global key to the signed-in account's cache.
 			if (!raw) {
 				const legacy = localStorage.getItem(AGENT_STORAGE_KEY);
 				if (legacy) {
@@ -490,21 +386,17 @@ class AgentStore {
 				}
 			}
 			if (!raw) return;
-			const p = JSON.parse(raw) as Partial<PersistedAgentState>;
-			this.applyPersistedData(p);
+			const parsed = JSON.parse(raw) as unknown;
+			if (isAgentStateV2(parsed)) {
+				this.applyState(normalizeAgentStateV2(parsed, Date.now()));
+			} else {
+				const migrated = migrateAgentState(parsed, Date.now());
+				this.applyState(migrated.state);
+				this.save({ skipCloud: true });
+			}
 		} catch {
 			// Ignore corrupt localStorage
 		}
-	}
-
-	save(options: { skipCloud?: boolean } = {}) {
-		if (typeof window === 'undefined') return;
-		try {
-			localStorage.setItem(this.storageKey(), JSON.stringify(this.serializeState()));
-		} catch {
-			// Ignore quota errors
-		}
-		if (!options.skipCloud) this.cloudSync?.markLocalChange();
 	}
 
 	async fetchModels(force = false) {
@@ -526,40 +418,85 @@ class AgentStore {
 			this.modelsUpdatedAt = data.fetchedAt ?? Date.now();
 			if (Array.isArray(data.models) && data.models.length > 0) {
 				this.availableModels = data.models;
-				// Presets always follow the latest catalog; the user's custom configuration is left untouched.
 				if (this.routingPreset !== 'custom') {
 					this.moduleConfigs = buildRoutingPreset(this.routingPreset, this.availableModels);
-					// Store as a local cache only; other devices rebuild the preset from the catalog too.
 					this.save({ skipCloud: true });
 				}
 			}
 		} catch {
-			// Keep existing list
+			// Keep the existing list.
 		} finally {
 			this.modelsRefreshing = false;
 		}
 	}
 
-	toggleAutoTrader() {
-		this.autoTraderEnabled = !this.autoTraderEnabled;
-		if (this.autoTraderEnabled) {
-			// The server (cron) starts the first discovery on the next tick.
-			this.discoveryPausedUntil = null;
-			this.nextDiscoveryAt = Date.now();
-			const blockReason = this.getAutoDiscoveryBlockReason();
-			this.save();
-			store.addToast(
-				'success',
-				'Agentic Auto-Trader ON',
-				blockReason
-					? `Automatic discovery is waiting: ${blockReason}`
-					: `Automatic discovery is scheduled by the server (${this.discoveryIntensityText} intensity, every ${this.discoveryIntervalMinutes} minutes). Safe Paper Trading mode — guardrails remain active.`
-			);
-		} else {
-			this.nextDiscoveryAt = null;
-			this.save();
-			store.addToast('info', 'Agentic Auto-Trader OFF', 'Automatic execution and discovery have stopped.');
+	/** Whether the user's switch and the Supervisor's overrides allow an agent to run right now. */
+	isAgentEnabled(agentId: AgentId): boolean {
+		if (!this.teamEnabled) return false;
+		if (agentId === 'supervisor') return true;
+		if (this.agents[agentId]?.enabled === false) return false;
+		const override = this.overrides[agentId];
+		if (override?.paused && (override.until === null || override.until > this.nowMs)) return false;
+		return true;
+	}
+
+	overrideFor(agentId: AgentId): AgentOverride | null {
+		const override = this.overrides[agentId];
+		if (!override?.paused) return null;
+		if (override.until !== null && override.until <= this.nowMs) return null;
+		return override;
+	}
+
+	setTeamEnabled(enabled: boolean): void {
+		this.teamEnabled = enabled;
+		if (enabled) {
+			// The user's switch is the upper bound: re-engaging clears Supervisor pauses.
+			this.overrides = {};
 		}
+		this.save();
+		store.addToast(
+			enabled ? 'success' : 'info',
+			enabled ? 'AI Trading Team ON' : 'AI Trading Team OFF',
+			enabled
+				? `Server automation is active in ${this.executionMode} mode. Paper trading only.`
+				: 'All AI runs, scans and executions stop until you switch the team on again.'
+		);
+	}
+
+	setExecutionMode(mode: AgentExecutionMode): void {
+		this.executionMode = mode;
+		this.save();
+	}
+
+	setAgentEnabled(agentId: AgentId, enabled: boolean): void {
+		if (agentId === 'supervisor') return;
+		this.agents = { ...this.agents, [agentId]: { enabled } };
+		// Toggling an agent is the user's manual switch and clears a Supervisor pause on it.
+		if (enabled && this.overrides[agentId]) {
+			const next = { ...this.overrides };
+			delete next[agentId];
+			this.overrides = next;
+		}
+		this.save();
+	}
+
+	clearAgentPause(agentId: AgentId): void {
+		if (!this.overrides[agentId]) return;
+		const next = { ...this.overrides };
+		delete next[agentId];
+		this.overrides = next;
+		this.save();
+		store.addToast('info', 'Supervisor pause cleared', `${agentId} runs on its schedule again.`);
+	}
+
+	setIntrospectionApplyMode(mode: IntrospectionApplyMode): void {
+		this.introspectionApplyMode = mode;
+		this.save();
+	}
+
+	setHunterUseWhaleSignals(enabled: boolean): void {
+		this.hunterUseWhaleSignals = enabled;
+		this.save();
 	}
 
 	applyPreset(preset: Exclude<RoutingPreset, 'custom'>) {
@@ -569,35 +506,478 @@ class AgentStore {
 		store.addToast(
 			'info',
 			`Model preset: ${preset.toUpperCase()}`,
-			`All 10 OpenRouter modules were updated from the latest catalog (${this.availableModels.length} models).`
+			`All six agents were updated from the latest catalog (${this.availableModels.length} models).`
 		);
 	}
 
-	updateModuleModel(moduleId: AgentModuleId, patch: Partial<ModuleModelConfig>) {
+	updateAgentModel(agentId: AgentId, patch: Partial<ModuleModelConfig>) {
 		this.routingPreset = 'custom';
-		this.moduleConfigs[moduleId] = { ...this.moduleConfigs[moduleId], ...patch };
+		this.moduleConfigs = {
+			...this.moduleConfigs,
+			[agentId]: { ...this.moduleConfigs[agentId], ...patch }
+		};
 		this.save();
 	}
 
-	/**
-	 * Account reset from the dashboard: stops the team, restores the initial playbook and
-	 * clears the team's activity while keeping AI settings, models, schedules and whale lists.
-	 */
-	resetForAccountReset(): void {
-		this.autoTraderEnabled = false;
-		this.playbooks = [structuredClone(INITIAL_PLAYBOOK)];
-		this.activePlaybookVersion = 1;
-		this.weeklyReviews = [];
-		this.debateRuns = [];
-		this.opportunities = [];
-		this.whaleSignals = [];
-		this.lastWeeklyReviewAt = null;
-		this.nextWeeklyReviewAt = null;
-		this.lastDiscoveryAt = null;
-		this.lastDiscoverySummary = null;
-		this.nextDiscoveryAt = null;
-		this.discoveryPausedUntil = null;
+	setScheduleIntensity(intensity: DiscoveryIntensity): void {
+		if (intensity === 'custom') {
+			this.schedules = { ...this.schedules, intensity: 'custom' };
+		} else {
+			this.schedules = { intensity, ...SCHEDULE_PRESETS[intensity] };
+		}
 		this.save();
+	}
+
+	setScheduleField(
+		field: 'hunterMinutes' | 'researcherTrendMinutes' | 'researcherNewsMinutes' | 'analystMinutes' | 'supervisorMarketMinutes',
+		value: number
+	): void {
+		const minutes = Math.max(5, Math.min(1440, Math.round(Number(value) || DEFAULT_SCHEDULES[field])));
+		this.schedules = { ...this.schedules, intensity: 'custom', [field]: minutes };
+		this.save();
+	}
+
+	updateHunterThresholds(patch: Partial<HunterThresholds>): void {
+		this.hunterThresholds = {
+			minLiquidityUsd: Math.max(0, clamp(patch.minLiquidityUsd ?? this.hunterThresholds.minLiquidityUsd, 0, 1e12, this.hunterThresholds.minLiquidityUsd)),
+			maxTop10HoldersPct: clamp(patch.maxTop10HoldersPct ?? this.hunterThresholds.maxTop10HoldersPct, 1, 100, this.hunterThresholds.maxTop10HoldersPct),
+			maxDevWalletPct: clamp(patch.maxDevWalletPct ?? this.hunterThresholds.maxDevWalletPct, 1, 100, this.hunterThresholds.maxDevWalletPct),
+			allowUnverified: patch.allowUnverified ?? this.hunterThresholds.allowUnverified,
+			minWhaleTxUsd: Math.max(0, clamp(patch.minWhaleTxUsd ?? this.hunterThresholds.minWhaleTxUsd, 0, 1e12, this.hunterThresholds.minWhaleTxUsd)),
+			maxCandidatesPerScan: Math.round(clamp(patch.maxCandidatesPerScan ?? this.hunterThresholds.maxCandidatesPerScan, 1, 20, this.hunterThresholds.maxCandidatesPerScan))
+		};
+		this.save();
+	}
+
+	updateLlmBudget(patch: Partial<LlmBudget>): void {
+		this.llmBudget = {
+			maxCostPerCallUsd: Math.max(0, clamp(patch.maxCostPerCallUsd ?? this.llmBudget.maxCostPerCallUsd, 0, 100, this.llmBudget.maxCostPerCallUsd)),
+			maxDailyCostUsd: Math.max(0, clamp(patch.maxDailyCostUsd ?? this.llmBudget.maxDailyCostUsd, 0, 1000, this.llmBudget.maxDailyCostUsd))
+		};
+		this.save();
+	}
+
+	// -----------------------------------------------------------------------
+	// Playbook, introspection and Coach
+	// -----------------------------------------------------------------------
+
+	async runIntrospection(): Promise<IntrospectionReport | null> {
+		if (this.introspecting) return null;
+		if (!this.agents.coach.enabled) {
+			store.addToast('error', 'The Coach is off', 'Switch the Coach on in Settings to run an introspection.');
+			return null;
+		}
+		this.introspecting = true;
+		try {
+			await this.flushBeforeServerCall();
+			const res = await apiFetch('/api/agent/introspect', { method: 'POST' });
+			const body = (await res.json().catch(() => ({}))) as {
+				ok?: boolean;
+				report?: IntrospectionReport;
+				error?: string;
+				code?: string;
+				agentState?: Record<string, unknown>;
+				tradingState?: Record<string, unknown>;
+			};
+			if (body.agentState || body.tradingState) this.applyServerSnapshot(body);
+			if (!res.ok || !body.ok) {
+				store.addToast(
+					'error',
+					body.code === 'AI_RUN_LIMIT' || body.code === 'AI_COST_LIMIT' || body.code === 'QUOTA'
+						? 'Daily AI quota exhausted'
+						: 'Introspection failed',
+					body.error ?? 'The Coach did not return a report.'
+				);
+				return null;
+			}
+			this.applyServerSnapshot(body);
+			store.addToast(
+				'success',
+				'Introspection complete',
+				body.report?.status === 'approved'
+					? `The Coach's revision was applied at once (Playbook v${this.activePlaybookVersion}).`
+					: `The Coach proposed Playbook v${body.report?.proposedPlaybookVersion ?? this.activePlaybookVersion} for your approval.`
+			);
+			return body.report ?? null;
+		} catch {
+			store.addToast('error', 'Could not reach the introspection endpoint');
+			return null;
+		} finally {
+			this.introspecting = false;
+		}
+	}
+
+	private async playbookAction(body: Record<string, unknown>, successTitle: string, successDetail?: string): Promise<boolean> {
+		if (this.playbookSaving) return false;
+		this.playbookSaving = true;
+		try {
+			await this.flushBeforeServerCall();
+			const res = await apiFetch('/api/agent/playbook', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(body)
+			});
+			const data = (await res.json().catch(() => ({}))) as {
+				ok?: boolean;
+				error?: string;
+				agentState?: Record<string, unknown>;
+				tradingState?: Record<string, unknown>;
+				version?: number;
+			};
+			if (data.agentState || data.tradingState) this.applyServerSnapshot(data);
+			if (!res.ok || !data.ok) {
+				store.addToast('error', successTitle.replace(/^.*$/, 'Playbook update failed'), data.error ?? 'Try again.');
+				return false;
+			}
+			store.addToast('success', successTitle, successDetail ?? `Active playbook: v${this.activePlaybookVersion}.`);
+			return true;
+		} catch {
+			store.addToast('error', 'Could not reach the playbook endpoint');
+			return false;
+		} finally {
+			this.playbookSaving = false;
+		}
+	}
+
+	async savePlaybookRules(rules: AgentPlaybookRule[], note?: string): Promise<boolean> {
+		return this.playbookAction(
+			{ action: 'save', rules, note: note ?? 'Manual playbook edit' },
+			'Playbook saved',
+			`A new version (v${this.activePlaybookVersion}) is active.`
+		);
+	}
+
+	async approveIntrospection(reportId: string): Promise<boolean> {
+		return this.playbookAction(
+			{ action: 'approve', reportId },
+			'Playbook revision approved',
+			`The revision is active as Playbook v${this.activePlaybookVersion}.`
+		);
+	}
+
+	async rejectIntrospection(reportId: string): Promise<boolean> {
+		return this.playbookAction({ action: 'reject', reportId }, 'Revision rejected', 'The active playbook is unchanged.');
+	}
+
+	async rollbackPlaybook(version: number): Promise<boolean> {
+		return this.playbookAction(
+			{ action: 'rollback', version },
+			`Rolled back to Playbook v${version}`,
+			'That version of the rules is active again.'
+		);
+	}
+
+	// -----------------------------------------------------------------------
+	// Server team commands
+	// -----------------------------------------------------------------------
+
+	async runAgentNow(agent: AgentId, symbol?: string): Promise<boolean> {
+		if (this.runningAgent) return false;
+		if (agent === 'coach') return Boolean(await this.runIntrospection());
+		this.runningAgent = agent;
+		try {
+			await this.flushBeforeServerCall();
+			const res = await apiFetch('/api/agent/run', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ agent, ...(symbol ? { symbol } : {}) })
+			});
+			const body = (await res.json().catch(() => ({}))) as {
+				ok?: boolean;
+				error?: string;
+				code?: string;
+				actions?: string[];
+				errors?: string[];
+				stopped?: boolean;
+				stopReason?: string;
+				agentState?: Record<string, unknown>;
+				tradingState?: Record<string, unknown>;
+			};
+			if (body.agentState || body.tradingState) this.applyServerSnapshot(body);
+			if (!res.ok || body.ok === false) {
+				store.addToast('error', `Run ${agent} failed`, body.error ?? 'Try again later.');
+				return false;
+			}
+			const actionSummary = (body.actions ?? []).slice(-3).join(' • ');
+			store.addToast(
+				body.stopped ? 'info' : 'success',
+				`${agent[0].toUpperCase()}${agent.slice(1)} ran`,
+				body.stopped
+					? body.stopReason ?? 'The run stopped early to respect the quota or time budget.'
+					: actionSummary || 'The scheduler will pick up the result.'
+			);
+			return true;
+		} catch {
+			store.addToast('error', 'Could not reach the agent run endpoint');
+			return false;
+		} finally {
+			this.runningAgent = null;
+		}
+	}
+
+	async approveDecision(decisionId: string): Promise<boolean> {
+		return this.decisionAction(decisionId, 'approve');
+	}
+
+	async rejectDecision(decisionId: string): Promise<boolean> {
+		return this.decisionAction(decisionId, 'reject');
+	}
+
+	private async decisionAction(decisionId: string, action: 'approve' | 'reject'): Promise<boolean> {
+		if (this.busyDecisionId) return false;
+		this.busyDecisionId = decisionId;
+		try {
+			await this.flushBeforeServerCall();
+			const res = await apiFetch(`/api/agent/decisions/${encodeURIComponent(decisionId)}/${action}`, {
+				method: 'POST'
+			});
+			const body = (await res.json().catch(() => ({}))) as {
+				ok?: boolean;
+				error?: string;
+				code?: string;
+				decision?: AgentDecision;
+				agentState?: Record<string, unknown>;
+				tradingState?: Record<string, unknown>;
+			};
+			if (body.agentState || body.tradingState) this.applyServerSnapshot(body);
+			if (!res.ok || body.ok === false) {
+				store.addToast(
+					'error',
+					body.code === 'APPROVAL_EXPIRED' ? 'Approval expired' : `Could not ${action} the decision`,
+					body.error ?? 'Try again.'
+				);
+				return false;
+			}
+			store.addToast(
+				'success',
+				action === 'approve' ? 'Decision approved and executed' : 'Decision rejected',
+				body.decision
+					? `${body.decision.action} ${body.decision.symbol}`
+					: 'The decision record was updated.'
+			);
+			return true;
+		} catch {
+			store.addToast('error', 'Could not reach the decision endpoint');
+			return false;
+		} finally {
+			this.busyDecisionId = null;
+		}
+	}
+
+	async toggleTeamWatch(positionId: string, enabled: boolean): Promise<boolean> {
+		if (this.busyPositionId) return false;
+		this.busyPositionId = positionId;
+		try {
+			await store.syncCloudNow();
+			await this.flushBeforeServerCall();
+			const res = await apiFetch(`/api/agent/positions/${encodeURIComponent(positionId)}/watch`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ enabled })
+			});
+			const body = (await res.json().catch(() => ({}))) as {
+				ok?: boolean;
+				error?: string;
+				plan?: PositionPlan | null;
+				agentState?: Record<string, unknown>;
+				tradingState?: Record<string, unknown>;
+			};
+			if (body.agentState || body.tradingState) this.applyServerSnapshot(body);
+			if (!res.ok || body.ok === false) {
+				store.addToast('error', 'Could not change the team watch', body.error ?? 'Try again.');
+				return false;
+			}
+			store.addToast(
+				'success',
+				enabled ? 'The team now watches this position' : 'Team watch turned off',
+				enabled
+					? 'Analyst take-profit steps and the Advocate virtual stop-loss are created on the next scheduler tick.'
+					: 'The position plan was removed.'
+			);
+			return true;
+		} catch {
+			store.addToast('error', 'Could not reach the team watch endpoint');
+			return false;
+		} finally {
+			this.busyPositionId = null;
+		}
+	}
+
+	async askTeamAboutClose(positionId: string): Promise<boolean> {
+		if (this.busyPositionId) return false;
+		this.busyPositionId = positionId;
+		try {
+			await store.syncCloudNow();
+			await this.flushBeforeServerCall();
+			const res = await apiFetch(`/api/agent/positions/${encodeURIComponent(positionId)}/review`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({})
+			});
+			const body = (await res.json().catch(() => ({}))) as {
+				ok?: boolean;
+				error?: string;
+				comments?: Array<{ agent: string; comment: string }>;
+				agentState?: Record<string, unknown>;
+				tradingState?: Record<string, unknown>;
+			};
+			if (body.agentState || body.tradingState) this.applyServerSnapshot(body);
+			if (!res.ok || body.ok === false) {
+				store.addToast(
+					body.error && /quota|budget/i.test(body.error) ? 'error' : 'error',
+					'Ask the AI team failed',
+					body.error ?? 'Try again later.'
+				);
+				return false;
+			}
+			store.addToast(
+				'success',
+				'AI team comments saved',
+				body.comments?.length
+					? `${body.comments.length} comment${body.comments.length === 1 ? '' : 's'} stored next to your rating.`
+					: 'The comments are stored on the position.'
+			);
+			return true;
+		} catch {
+			store.addToast('error', 'Could not reach the position review endpoint');
+			return false;
+		} finally {
+			this.busyPositionId = null;
+		}
+	}
+
+	async reviewOpenPosition(positionId: string, trigger: PositionReview['trigger'] = 'manual-close', note?: string): Promise<boolean> {
+		if (this.busyPositionId) return false;
+		this.busyPositionId = positionId;
+		try {
+			await store.syncCloudNow();
+			await this.flushBeforeServerCall();
+			const res = await apiFetch(`/api/agent/positions/${encodeURIComponent(positionId)}/review`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ trigger, ...(note ? { note } : {}) })
+			});
+			const body = (await res.json().catch(() => ({}))) as {
+				ok?: boolean;
+				error?: string;
+				decision?: AgentDecision | null;
+				agentState?: Record<string, unknown>;
+				tradingState?: Record<string, unknown>;
+			};
+			if (body.agentState || body.tradingState) this.applyServerSnapshot(body);
+			if (!res.ok || body.ok === false) {
+				store.addToast('error', 'Position review did not finish', body.error ?? 'Try again later.');
+				return false;
+			}
+			store.addToast(
+				'success',
+				'Position reviewed',
+				body.decision ? `${body.decision.action} (${body.decision.confidence}/100)` : 'The review decision was recorded.'
+			);
+			return true;
+		} catch {
+			store.addToast('error', 'Could not reach the position review endpoint');
+			return false;
+		} finally {
+			this.busyPositionId = null;
+		}
+	}
+
+	// -----------------------------------------------------------------------
+	// Whale input helpers (kept; off by default)
+	// -----------------------------------------------------------------------
+
+	async fetchWhaleScraperStatus(): Promise<void> {
+		try {
+			const res = await apiFetch('/api/agent/whale-scraper');
+			if (!res.ok) return;
+			const data = (await res.json()) as { webhook?: { available?: boolean } };
+			const available = Boolean(data.webhook?.available);
+			if (this.scraperState.webhookAvailable !== available) {
+				this.scraperState = {
+					...this.scraperState,
+					webhookAvailable: available,
+					...(available ? {} : { webhookRegistered: false, webhookId: null })
+				};
+				this.save();
+			}
+		} catch {
+			// Whale webhook status is optional.
+		}
+	}
+
+	async runWhaleScraper(options: { manual?: boolean } = {}): Promise<boolean> {
+		if (this.scraperRunning) return false;
+		this.scraperRunning = true;
+		this.scraperState = { ...this.scraperState, lastRunStatus: 'running', lastRunError: null };
+		if (options.manual) {
+			store.addToast('info', 'Whale Scrapper running', `Refreshing the top ${WHALE_SCRAPER_WALLET_LIMIT} wallets...`);
+		}
+		try {
+			const res = await apiFetch('/api/agent/whale-scraper', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					existingWhales: this.whales.map((wallet) => ({
+						address: wallet.address,
+						label: wallet.label,
+						winRatePct: wallet.winRatePct,
+						avgTradeUsd: wallet.avgTradeUsd,
+						active: wallet.active,
+						addedAt: wallet.addedAt,
+						source: wallet.source ?? 'manual'
+					})),
+					webhookId: this.scraperState.webhookId
+				})
+			});
+			if (!res.ok) {
+				const err = await readApiError(res, 'The Whale Scrapper failed to run.');
+				this.scraperState = { ...this.scraperState, lastRunStatus: 'error', lastRunError: err.error };
+				this.save();
+				store.addToast('error', 'The Whale Scrapper failed to run', err.error);
+				return false;
+			}
+			const data = (await res.json()) as {
+				whales: WhaleWallet[];
+				source: 'live' | 'simulated';
+				updatedAt: number;
+				positionsUpdated: number;
+				webhook?: { available: boolean; registered: boolean; webhookId: string | null; error: string | null };
+			};
+			if (!Array.isArray(data.whales) || data.whales.length === 0) throw new Error('The scraper returned an empty wallet list.');
+			this.whales = data.whales;
+			const finishedAt = data.updatedAt || Date.now();
+			this.scraperState = {
+				...this.scraperState,
+				lastRunAt: finishedAt,
+				lastRunStatus: 'success',
+				lastRunSource: data.source,
+				lastRunError: null,
+				positionsUpdated: data.positionsUpdated,
+				webhookAvailable: Boolean(data.webhook?.available),
+				webhookRegistered: Boolean(data.webhook?.registered),
+				webhookId: data.webhook?.webhookId ?? this.scraperState.webhookId,
+				webhookRegisteredAt: data.webhook?.registered
+					? (this.scraperState.webhookRegisteredAt ?? Date.now())
+					: this.scraperState.webhookRegisteredAt,
+				webhookError: data.webhook?.error ?? null
+			};
+			this.save();
+			store.addToast(
+				'success',
+				`Whale Scrapper: ${data.positionsUpdated} wallet positions updated`,
+				`${data.source === 'live' ? 'Live data' : 'Simulation mode'} • top ${this.whales.length} wallets`
+			);
+			return true;
+		} catch (error) {
+			const message = error instanceof Error ? error.message : 'The Whale Scrapper failed to run.';
+			this.scraperState = { ...this.scraperState, lastRunStatus: 'error', lastRunError: message };
+			this.save();
+			store.addToast('error', 'The Whale Scrapper failed to run', message);
+			return false;
+		} finally {
+			this.scraperRunning = false;
+		}
 	}
 
 	addWhale(address: string, label: string) {
@@ -606,16 +986,12 @@ class AgentStore {
 			store.addToast('error', 'Invalid whale address', 'Enter a base58 Solana address (32–44 characters).');
 			return false;
 		}
-		if (this.whales.some((w) => w.address === clean)) {
+		if (this.whales.some((wallet) => wallet.address === clean)) {
 			store.addToast('error', 'Wallet is already on the watchlist');
 			return false;
 		}
 		if (this.whales.length >= WHALE_SCRAPER_WALLET_LIMIT) {
-			store.addToast(
-				'error',
-				`The Whale Scrapper list already holds ${WHALE_SCRAPER_WALLET_LIMIT} top wallets`,
-				'Remove one wallet before adding a new manual wallet.'
-			);
+			store.addToast('error', `The Whale Scrapper list already holds ${WHALE_SCRAPER_WALLET_LIMIT} top wallets`);
 			return false;
 		}
 		this.whales = [
@@ -637,712 +1013,38 @@ class AgentStore {
 	}
 
 	toggleWhale(address: string) {
-		this.whales = this.whales.map((w) => (w.address === address ? { ...w, active: !w.active } : w));
+		this.whales = this.whales.map((wallet) =>
+			wallet.address === address ? { ...wallet, active: !wallet.active } : wallet
+		);
 		this.save();
 	}
 
 	removeWhale(address: string) {
-		this.whales = this.whales.filter((w) => w.address !== address);
+		this.whales = this.whales.filter((wallet) => wallet.address !== address);
 		this.save();
 	}
 
-	async runOpportunityScan(options: { auto?: boolean } = {}): Promise<string | null> {
-		if (this.scanning) return null;
-		this.scanning = true;
-		try {
-			const res = await apiFetch('/api/agent/scan-opportunities', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					// Send the 250 largest coins by market cap to keep the payload and prompt compact.
-					tokens: [...store.tokens]
-						.sort((a, b) => (b.marketCap || 0) - (a.marketCap || 0))
-						.slice(0, 250)
-						.map((t) => ({
-							symbol: t.symbol,
-							price: t.price,
-							change24h: t.change24h,
-							volume24h: t.volume24h,
-							liquidity: t.liquidity,
-							category: t.category
-						})),
-					moduleConfig: this.moduleConfigs.opportunity_scanner,
-					playbookRules: this.activePlaybook.rules,
-					minOpportunityScore: this.automation.minOpportunityScore
-				})
-			});
-			if (!res.ok) {
-				const err = await readApiError(res, 'Scan failed. Try again later.');
-				this.pauseDiscoveryForQuota(err.code);
-				store.addToast(
-					'error',
-					err.code === 'AI_RUN_LIMIT' || err.code === 'AI_COST_LIMIT'
-						? 'Daily AI quota exhausted'
-						: 'Failed to scan market opportunities',
-					err.error
-				);
-				return null;
-			}
-			const data = (await res.json()) as {
-				candidates: OpportunityCandidate[];
-				source: 'live' | 'simulated';
-			};
-			this.opportunities = data.candidates;
-
-			let debated = 0;
-			let executed = 0;
-			let stoppedBySlot = false;
-			const now = Date.now();
-
-			if (this.autoTraderEnabled && this.automation.autoDebateScanner) {
-				const candidates = [...data.candidates].sort((a, b) => b.score - a.score);
-				const qualifies = candidates.filter(
-					(candidate) => candidate.score >= this.automation.minOpportunityScore
-				);
-				const isAutoPaper = this.automation.executionMode === 'auto-paper';
-				const maxDebates = isAutoPaper
-					? Math.max(1, this.guardrails.maxConcurrentPositions - store.positions.length)
-					: 1;
-				const cooldownMs = Math.max(60, this.guardrails.cooldownSeconds) * 1000;
-
-				for (const candidate of qualifies) {
-					if (debated >= maxDebates) break;
-					if (this.discoveryPausedUntil && this.discoveryPausedUntil > Date.now()) break;
-					if (store.positions.length >= this.guardrails.maxConcurrentPositions) {
-						stoppedBySlot = true;
-						break;
-					}
-					if (this.getAutoDiscoveryBlockReason()) break;
-					const candidateToken = store.tokenForSymbol(candidate.symbol);
-					if (candidateToken && store.openPositionForMint(candidateToken.mint)) continue;
-					if (
-						this.debateRuns.some(
-							(run) =>
-								run.symbol === candidate.symbol &&
-								run.executionStatus === 'pending' &&
-								now - run.timestamp < 86_400_000
-						)
-					) {
-						continue;
-					}
-					if (
-						this.debateRuns.some(
-							(run) =>
-								run.symbol === candidate.symbol &&
-								run.trigger.source === 'daily-scan' &&
-								now - run.timestamp < cooldownMs
-						)
-					) {
-						continue;
-					}
-
-					const run = await this.runDebate(candidate.symbol, {
-						source: 'daily-scan',
-						detail: `${options.auto ? 'Auto Discovery' : 'Daily Scanner'} score ${candidate.score}/100 — ${candidate.catalyst}`
-					});
-					if (!run) break;
-					debated += 1;
-					if (run.executionStatus === 'executed') executed += 1;
-					this.opportunities = this.opportunities.map((opp) =>
-						opp.symbol === candidate.symbol
-							? {
-									...opp,
-									status:
-										run.executionStatus === 'executed'
-											? 'executed'
-											: run.executionStatus === 'dismissed'
-												? 'dismissed'
-												: 'debated'
-								}
-							: opp
-					);
-					if (!isAutoPaper) break;
-				}
-			}
-
-			const summaryParts = [`${data.candidates.length} candidates`];
-			if (debated > 0) summaryParts.push(`${debated} debates`);
-			if (executed > 0) summaryParts.push(`${executed} executions`);
-			if (stoppedBySlot) summaryParts.push('position slots full');
-			const summary = summaryParts.join(' · ');
-			const finishedAt = Date.now();
-			this.lastDiscoveryAt = finishedAt;
-			this.lastDiscoverySummary = summary;
-			if (this.autoTraderEnabled && this.automation.dailyScanEnabled && !this.autoCycleActive) {
-				if (!(this.discoveryPausedUntil && this.discoveryPausedUntil > finishedAt)) {
-					this.nextDiscoveryAt = finishedAt + this.discoveryIntervalMs;
-				}
-			}
-			this.save();
-			store.addToast(
-				'success',
-				`${options.auto ? 'Automatic discovery finished' : 'Scan finished'} (${data.candidates.length} opportunities)`,
-				`${summary} • ${data.source === 'live' ? 'Scored via OpenRouter' : 'Local simulation mode'}`
-			);
-			return summary;
-		} catch {
-			store.addToast('error', 'Failed to scan market opportunities');
-			return null;
-		} finally {
-			this.scanning = false;
-		}
-	}
-
-	async simulateWhaleSignal() {
-		const activeWhales = this.whales.filter((w) => w.active);
-		const whale = activeWhales[Math.floor(Math.random() * activeWhales.length)] ?? this.whales[0];
-		if (!whale) {
-			store.addToast('error', 'No whales on the watchlist yet');
-			return;
-		}
-		const pool = store.tokens.filter((t) => ['SOL', 'JUP', 'RAY', 'WIF', 'JTO'].includes(t.symbol));
-		const token = pool[Math.floor(Math.random() * pool.length)] ?? store.tokens[0];
-		const usdValue = Math.round(
-			Math.max(this.automation.minWhaleTxUsd * 1.1, whale.avgTradeUsd * (0.7 + Math.random() * 0.9))
-		);
-		const entryPrice = token.price * (1 - (Math.random() * 0.025));
-
-		const sig: WhaleSignal = {
-			id: `wh-${Date.now()}`,
-			walletAddress: whale.address,
-			walletLabel: whale.label,
-			walletWinRatePct: whale.winRatePct,
-			symbol: token.symbol,
-			side: Math.random() > 0.78 ? 'sell' : 'buy',
-			usdValue,
-			entryPrice,
-			timestamp: Date.now(),
-			status: 'new',
-			source: 'simulated'
-		};
-
-		await this.ingestWhaleSignal(sig, { announce: true });
-	}
-
-	private async ingestWhaleSignal(
-		sig: WhaleSignal,
-		options: { announce?: boolean; autoAnalyze?: boolean } = {}
-	): Promise<void> {
-		if (this.whaleSignals.some((existing) => existing.id === sig.id)) return;
-		this.whaleSignals = [sig, ...this.whaleSignals].slice(0, 30);
-		if (options.announce) {
-			store.addToast(
-				'info',
-				`Whale signal: ${sig.side === 'buy' ? 'Buy' : 'Sell'} ${sig.symbol}`,
-				`${sig.walletLabel} · ${formatUsdc(sig.usdValue)} @ ${formatPrice(sig.entryPrice)}${sig.source === 'webhook' ? ' • Webhook' : ''}`
-			);
-		}
-		this.save();
-
-		if (options.autoAnalyze !== false) {
-			await this.analyzeWhaleSignal(sig.id);
-		}
-
-		if (
-			this.autoTraderEnabled &&
-			this.automation.autoTradeWhaleSignals &&
-			!(this.discoveryPausedUntil && this.discoveryPausedUntil > Date.now())
-		) {
-			const latest = this.whaleSignals.find((item) => item.id === sig.id) ?? sig;
-			await this.runDebateForWhale(latest);
-		}
-	}
-
-	async analyzeWhaleSignal(
-		signalId: string,
-		options: { silent?: boolean } = {}
-	): Promise<boolean> {
-		const sig = this.whaleSignals.find((item) => item.id === signalId);
-		if (!sig || this.analyzingSignalId === signalId) return false;
-		this.analyzingSignalId = signalId;
-		try {
-			const token = store.tokenForSymbol(sig.symbol);
-			const res = await apiFetch('/api/agent/whale-analyze', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					signal: {
-						id: sig.id,
-						walletAddress: sig.walletAddress,
-						walletLabel: sig.walletLabel,
-						walletWinRatePct: sig.walletWinRatePct,
-						symbol: sig.symbol,
-						side: sig.side,
-						usdValue: sig.usdValue,
-						entryPrice: sig.entryPrice,
-						timestamp: sig.timestamp,
-						source: sig.source ?? 'simulated'
-					},
-					moduleConfig: this.moduleConfigs.smart_money,
-					playbookRules: this.activePlaybook.rules,
-					marketContext: token
-						? {
-								price: token.price,
-								change24h: token.change24h,
-								volume24h: token.volume24h,
-								liquidity: token.liquidity,
-								category: token.category
-							}
-						: undefined
-				})
-			});
-			if (!res.ok) {
-				const err = await readApiError(res, 'Whale signal analysis failed.');
-				this.pauseDiscoveryForQuota(err.code);
-				if (!options.silent) {
-					store.addToast(
-						'error',
-						err.code === 'AI_RUN_LIMIT' || err.code === 'AI_COST_LIMIT'
-							? 'Daily AI quota exhausted'
-							: 'Failed to analyze the whale signal',
-						err.error
-					);
-				}
-				return false;
-			}
-			const data = (await res.json()) as {
-				analysis: string;
-				stance: AgentStance;
-				keyPoints: string[];
-				modelUsed: string;
-				analyzedAt: number;
-				source: 'live' | 'simulated';
-			};
-			this.whaleSignals = this.whaleSignals.map((item) =>
-				item.id === signalId
-					? {
-							...item,
-							analysis: data.analysis,
-							analysisStance: data.stance,
-							analysisKeyPoints: Array.isArray(data.keyPoints) ? data.keyPoints : [],
-							analysisModel: data.modelUsed,
-							analyzedAt: data.analyzedAt
-						}
-					: item
-			);
-			this.save();
-			if (!options.silent) {
-				store.addToast(
-					'success',
-					`Whale Scrapper analysis: ${sig.symbol}`,
-					`${data.stance} • ${data.analysis.slice(0, 96)}${data.analysis.length > 96 ? '…' : ''}`
-				);
-			}
-			return true;
-		} catch {
-			if (!options.silent) store.addToast('error', 'Could not reach the whale signal analysis endpoint');
-			return false;
-		} finally {
-			if (this.analyzingSignalId === signalId) this.analyzingSignalId = null;
-		}
-	}
-
-	async runDebateForWhale(sig: WhaleSignal) {
-		const sideLabel = sig.side === 'buy' ? 'buy' : 'sell';
-		const run = await this.runDebate(sig.symbol, {
-			source: 'whale-signal',
-			detail: `${sig.walletLabel} (WR ${sig.walletWinRatePct}%) ${sideLabel} ${formatUsdc(sig.usdValue)}`,
-			whaleEntryPrice: sig.entryPrice,
-			whaleBuyUsd: sig.usdValue
-		});
-		if (!run) return;
-		this.whaleSignals = this.whaleSignals.map((s) =>
-			s.id === sig.id
-				? {
-						...s,
-						status:
-							run.executionStatus === 'executed'
-								? 'executed'
-								: run.executionStatus === 'blocked'
-									? 'blocked'
-									: 'debated'
-					}
-				: s
-		);
+	/**
+	 * Account reset: stops the team, restores the initial playbook, removes every older
+	 * playbook version and introspection report and clears team activity. Settings, models,
+	 * schedules, the LLM budget and whale lists are kept.
+	 */
+	resetForAccountReset(): void {
+		this.applyState(resetAgentStateForAccountReset(this.getState(), Date.now()));
 		this.save();
 	}
 
-	async fetchWhaleScraperStatus(): Promise<void> {
-		try {
-			const res = await apiFetch('/api/agent/whale-scraper');
-			if (!res.ok) return;
-			const data = (await res.json()) as {
-				webhook?: { available?: boolean };
-			};
-			const available = Boolean(data.webhook?.available);
-			if (this.scraperState.webhookAvailable !== available) {
-				this.scraperState.webhookAvailable = available;
-				if (!available) {
-					this.scraperState.webhookRegistered = false;
-					this.scraperState.webhookId = null;
-				}
-				this.save();
-			}
-		} catch {
-			// Webhook status is optional
-		}
+	/** Formats helpers used by components. */
+	formatPrice(value: number): string {
+		return formatPrice(value);
 	}
 
-	async runWhaleScraper(options: { manual?: boolean } = {}): Promise<boolean> {
-		if (this.scraperRunning) return false;
-		this.scraperRunning = true;
-		this.scraperState = {
-			...this.scraperState,
-			lastRunStatus: 'running',
-			lastRunError: null
-		};
-		if (options.manual) {
-			store.addToast(
-				'info',
-				'Whale Scrapper running',
-				`Finding and refreshing the positions of the top ${WHALE_SCRAPER_WALLET_LIMIT} wallets...`
-			);
-		}
-		try {
-			const res = await apiFetch('/api/agent/whale-scraper', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					existingWhales: this.whales.map((wallet) => ({
-						address: wallet.address,
-						label: wallet.label,
-						winRatePct: wallet.winRatePct,
-						avgTradeUsd: wallet.avgTradeUsd,
-						active: wallet.active,
-						addedAt: wallet.addedAt,
-						source: wallet.source ?? 'manual'
-					})),
-					webhookId: this.scraperState.webhookId
-				})
-			});
-			if (!res.ok) {
-				const err = await readApiError(res, 'The Whale Scrapper failed to run.');
-				this.scraperState = {
-					...this.scraperState,
-					lastRunStatus: 'error',
-					lastRunError: err.error
-				};
-				this.save();
-				store.addToast('error', 'The Whale Scrapper failed to run', err.error);
-				return false;
-			}
-			const data = (await res.json()) as {
-				whales: WhaleWallet[];
-				source: 'live' | 'simulated';
-				updatedAt: number;
-				positionsUpdated: number;
-				webhook?: {
-					available: boolean;
-					registered: boolean;
-					webhookId: string | null;
-					url: string | null;
-					error: string | null;
-				};
-			};
-			if (!Array.isArray(data.whales) || data.whales.length === 0) {
-				throw new Error('The scraper returned an empty wallet list.');
-			}
-			this.whales = data.whales;
-			const finishedAt = data.updatedAt || Date.now();
-			this.scraperState = {
-				...this.scraperState,
-				lastRunAt: finishedAt,
-				lastRunStatus: 'success',
-				lastRunSource: data.source,
-				lastRunError: null,
-				positionsUpdated: data.positionsUpdated,
-				webhookAvailable: Boolean(data.webhook?.available),
-				webhookRegistered: Boolean(data.webhook?.registered),
-				webhookId: data.webhook?.webhookId ?? this.scraperState.webhookId,
-				webhookRegisteredAt: data.webhook?.registered
-					? this.scraperState.webhookRegisteredAt ?? Date.now()
-					: this.scraperState.webhookRegisteredAt,
-				webhookError: data.webhook?.error ?? null
-			};
-			this.save();
-			store.addToast(
-				'success',
-				`Whale Scrapper: ${data.positionsUpdated} wallet positions updated`,
-				`${data.source === 'live' ? 'Live data' : 'Simulation mode'} • top ${this.whales.length} wallets${data.webhook?.registered ? ' • Helius webhook active' : ''}${data.webhook?.error ? ` • Webhook: ${data.webhook.error}` : ''}`
-			);
-			return true;
-		} catch (error) {
-			const message = error instanceof Error ? error.message : 'The Whale Scrapper failed to run.';
-			this.scraperState = {
-				...this.scraperState,
-				lastRunStatus: 'error',
-				lastRunError: message
-			};
-			this.save();
-			store.addToast('error', 'The Whale Scrapper failed to run', message);
-			return false;
-		} finally {
-			this.scraperRunning = false;
-		}
+	formatUsdc(value: number): string {
+		return formatUsdc(value);
 	}
 
-	async analyzeWallet(address: string) {
-		this.analyzingWallet = true;
-		try {
-			const res = await apiFetch('/api/agent/analyze-wallet', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					address,
-					moduleConfig: this.moduleConfigs.wallet_profiler
-				})
-			});
-			const data = (await res.json()) as WalletAnalysisReport & { error?: string };
-			if (!res.ok) {
-				store.addToast('error', 'Wallet analysis failed', data.error ?? 'Check the Solana address.');
-				return null;
-			}
-			this.walletReport = data;
-			store.addToast('success', 'Wallet analysis complete', `${data.classification} · Risk score ${data.riskScore}`);
-			return data;
-		} catch {
-			store.addToast('error', 'Could not reach the wallet analysis endpoint');
-			return null;
-		} finally {
-			this.analyzingWallet = false;
-		}
-	}
-
-	async runDebate(
-		symbol: string,
-		trigger?: DebateRun['trigger']
-	): Promise<DebateRun | null> {
-		const token = store.tokenForSymbol(symbol) ?? store.selectedToken;
-		this.debating = true;
-		try {
-			const res = await apiFetch('/api/agent/debate-trade', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					symbol: token.symbol,
-					price: token.price,
-					change24h: token.change24h,
-					volume24h: token.volume24h,
-					liquidity: token.liquidity,
-					category: token.category,
-					executionMode: this.automation.executionMode,
-					trigger: trigger ?? {
-						source: 'manual',
-						detail: `Manual discussion for ${token.symbol} / USDC`
-					},
-					moduleConfigs: this.moduleConfigs,
-					guardrails: this.guardrails,
-					playbookVersion: this.activePlaybook.version,
-					playbookRules: this.activePlaybook.rules,
-					openPositionsCount: store.positions.length
-				})
-			});
-			if (!res.ok) {
-				const err = await readApiError(res, 'The debate failed to run. Try again later.');
-				this.pauseDiscoveryForQuota(err.code);
-				store.addToast(
-					'error',
-					err.code === 'AI_RUN_LIMIT' || err.code === 'AI_COST_LIMIT'
-						? 'Daily AI quota exhausted'
-						: 'Failed to run the multi-agent discussion',
-					err.error
-				);
-				return null;
-			}
-			const run = (await res.json()) as DebateRun;
-
-			this.debateRuns = [run, ...this.debateRuns].slice(0, 40);
-
-			// Auto-Paper Execution when enabled and guardrails pass
-			if (
-				this.autoTraderEnabled &&
-				this.automation.executionMode === 'auto-paper' &&
-				run.guardrails.passed &&
-				run.decision.action !== 'HOLD'
-			) {
-				this.executeDebateRun(run.runId);
-			} else {
-				store.addToast(
-					run.guardrails.passed ? 'info' : 'error',
-					`Debate ${token.symbol}: ${run.decision.action} (${run.decision.confidence}%)`,
-					run.guardrails.passed ? 'Ready to execute in the AI Trading Room' : run.guardrails.blockedReasons[0] ?? 'HOLD'
-				);
-			}
-			this.save();
-			return this.debateRuns[0];
-		} catch {
-			store.addToast('error', 'Failed to run the multi-agent discussion');
-			return null;
-		} finally {
-			this.debating = false;
-		}
-	}
-
-	executeDebateRun(runId: string): boolean {
-		const run = this.debateRuns.find((r) => r.runId === runId);
-		if (!run || !run.guardrails.passed || run.decision.action === 'HOLD') return false;
-		const token = store.tokenForSymbol(run.symbol);
-		if (!token) {
-			store.addToast('error', 'Token not found', `No market token matches ${run.symbol}.`);
-			return false;
-		}
-
-		let result: ReturnType<typeof store.executeMarketOrder>;
-		let usdcSize = 0;
-
-		if (run.decision.action === 'BUY') {
-			usdcSize = Math.min(
-				store.usdcBalance,
-				Math.max(25, (store.totalEquityUsdc * run.decision.allocationPct) / 100)
-			);
-			const decision = debateRunToPositionDecision(run, 'entry', Date.now());
-			result = store.executeMarketOrder(
-				token.mint,
-				'buy',
-				Number(usdcSize.toFixed(2)),
-				run.decision.slippagePct,
-				'fast',
-				{ decision, actor: 'agent' }
-			);
-		} else {
-			const qty = store.availableAmount(token.mint);
-			if (qty <= 0) {
-				store.addToast('error', `There is no ${run.symbol} position to sell`);
-				return false;
-			}
-			const decision = debateRunToPositionDecision(run, 'exit', Date.now());
-			result = store.executeMarketOrder(
-				token.mint,
-				'sell',
-				qty,
-				run.decision.slippagePct,
-				'fast',
-				{ decision, actor: 'agent' }
-			);
-		}
-
-		if (result.ok) {
-			const positionId = result.positionId;
-			this.debateRuns = this.debateRuns.map((r) =>
-				r.runId === runId
-					? { ...r, executionStatus: 'executed', executedUsdc: usdcSize, positionId }
-					: r
-			);
-			this.save();
-		}
-		return result.ok;
-	}
-
-	dismissDebateRun(runId: string) {
-		this.debateRuns = this.debateRuns.map((r) =>
-			r.runId === runId ? { ...r, executionStatus: 'dismissed' } : r
-		);
-		this.save();
-	}
-
-	async runWeeklyReview() {
-		this.reviewingWeekly = true;
-		try {
-			const res = await apiFetch('/api/agent/weekly-review', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					trades: store.trades.map((t) => ({
-						symbol: t.symbol,
-						side: t.side,
-						realizedPnl: t.realizedPnl,
-						timestamp: t.timestamp
-					})),
-					debates: this.debateRuns.map((d) => ({
-						symbol: d.symbol,
-						triggerSource: d.trigger.source,
-						action: d.decision.action,
-						confidence: d.decision.confidence,
-						executionStatus: d.executionStatus,
-						llmCostUsd: d.usage.estimatedCostUsd,
-						timestamp: d.timestamp
-					})),
-					currentPlaybookVersion: this.activePlaybook.version,
-					guardrails: this.guardrails,
-					moduleConfig: this.moduleConfigs.weekly_retrospective
-				})
-			});
-			if (!res.ok) {
-				const err = await readApiError(res, 'The weekly review failed to run.');
-				store.addToast(
-					'error',
-					err.code === 'AI_RUN_LIMIT' || err.code === 'AI_COST_LIMIT'
-						? 'Daily AI quota exhausted'
-						: 'Failed to run the weekly introspection',
-					err.error
-				);
-				return null;
-			}
-			const report = (await res.json()) as WeeklyReviewReport;
-			this.weeklyReviews = [report, ...this.weeklyReviews].slice(0, 12);
-			this.lastWeeklyReviewAt = Date.now();
-			this.nextWeeklyReviewAt = null;
-
-			if (this.automation.weeklyApplyMode === 'auto-apply-bounded') {
-				this.approveWeeklyReview(report.reviewId);
-			} else {
-				this.save();
-				store.addToast('info', 'Weekly review ready for review', `Proposed Playbook v${report.proposedPlaybookVersion}`);
-			}
-			return report;
-		} catch {
-			store.addToast('error', 'Failed to run the weekly introspection');
-			return null;
-		} finally {
-			this.reviewingWeekly = false;
-		}
-	}
-
-	approveWeeklyReview(reviewId: string) {
-		const rev = this.weeklyReviews.find((r) => r.reviewId === reviewId);
-		if (!rev || rev.status !== 'pending_approval') return;
-
-		const nextVer = Math.max(...this.playbooks.map((p) => p.version)) + 1;
-		const mergedRules = [...this.activePlaybook.rules, ...rev.playbookUpdates].slice(-12);
-		const newPlaybook: PlaybookVersion = {
-			version: nextVer,
-			createdAt: Date.now(),
-			note: `Automatic revision from the ${rev.periodLabel} introspection`,
-			rules: mergedRules
-		};
-
-		// Apply bounded parameter proposals safely (never loosen hard invariants)
-		for (const p of rev.proposedParameterChanges) {
-			if (p.key === 'minConfidence') {
-				this.guardrails.minConfidence = Math.max(60, Math.min(90, p.to));
-			} else if (p.key === 'whaleAntiChasePct') {
-				this.guardrails.whaleAntiChasePct = Math.max(2, Math.min(12, p.to));
-			} else if (p.key === 'maxSlippagePct') {
-				this.guardrails.maxSlippagePct = Math.max(0.1, Math.min(2, p.to));
-			}
-		}
-
-		this.playbooks = [newPlaybook, ...this.playbooks].slice(0, 20);
-		this.activePlaybookVersion = nextVer;
-		this.weeklyReviews = this.weeklyReviews.map((r) =>
-			r.reviewId === reviewId ? { ...r, status: 'approved' } : r
-		);
-		this.save();
-		store.addToast('success', `Playbook v${nextVer} activated`, 'All AI modules will use the new rules.');
-	}
-
-	rejectWeeklyReview(reviewId: string) {
-		this.weeklyReviews = this.weeklyReviews.map((r) =>
-			r.reviewId === reviewId ? { ...r, status: 'rejected' } : r
-		);
-		this.save();
-	}
-
-	rollbackPlaybook(version: number) {
-		if (!this.playbooks.some((p) => p.version === version)) return;
-		this.activePlaybookVersion = version;
-		this.save();
-		store.addToast('info', `Rolled back to Playbook v${version}`, 'That version of the rules is active again.');
+	get todayLabel(): string {
+		return todayWibDate(this.nowMs);
 	}
 }
 

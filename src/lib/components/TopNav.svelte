@@ -145,15 +145,23 @@
 			</a>
 			<a
 				href="/agent"
-				title="AI Trading Room"
-				aria-label="AI Trading Room"
+				title="AI Trading Team"
+				aria-label="AI Trading Team"
 				class="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold transition {page.url.pathname.startsWith('/agent')
 					? 'bg-purple-500/20 text-purple-200 ring-1 ring-purple-500/40'
 					: 'text-slate-400 hover:text-slate-200'}"
 			>
 				<Bot class="h-3.5 w-3.5" />
-				<span class="hidden sm:inline">AI Trading Room</span>
-				{#if agentStore.autoTraderEnabled}
+				<span class="hidden sm:inline">AI Trading Team</span>
+				{#if agentStore.pendingApprovals.length > 0}
+					<span
+						class="rounded-full bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] text-amber-200"
+						title="Decisions waiting for approval"
+					>
+						{agentStore.pendingApprovals.length}
+					</span>
+				{/if}
+				{#if agentStore.teamEnabled}
 					<span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
 				{/if}
 			</a>

@@ -16,6 +16,8 @@ export interface AgentDecisionSummary {
 	decisionId: string;
 	/** 'trading_chair' for decisions made before the AI team arrives in Phase 5. */
 	decisionMaker: 'supervisor' | 'trading_chair';
+	/** Proposal origin that led to this decision (hunter, whale, researcher, analyst). */
+	origin?: string;
 	kind: 'entry' | 'exit' | 'take-profit' | 'stop-loss' | 'emergency-exit';
 	trigger: string;
 	action: string;

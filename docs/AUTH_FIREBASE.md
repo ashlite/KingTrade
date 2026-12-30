@@ -112,9 +112,15 @@ PUBLIC_FIREBASE_APP_ID=1:1234567890:web:abcdef123456
 # Server secret — service account JSON on one line
 FIREBASE_SERVICE_ACCOUNT_JSON={"type":"service_account","project_id":"king-trade-xxxx","private_key_id":"...","private_key":"-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n","client_email":"firebase-adminsdk-xxxx@king-trade-xxxx.iam.gserviceaccount.com","client_id":"..."}
 
-# Optional: live AI agent & on-chain data
+# Optional: live AI Trading Team (without the key the team runs in simulation mode)
 OPENROUTER_API_KEY=sk-or-v1-...
+# Optional: Hunter on-chain checks (without it checks stay "not verified")
 SOLANA_RPC_URL=https://mainnet.helius-rpc.com/?api-key=...
+# Optional: Researcher web search (one of Brave, Exa or Tavily)
+# BRAVE_SEARCH_API_KEY=
+# EXA_API_KEY=
+# TAVILY_API_KEY=
+# Optional data sources: BIRDEYE_API_KEY, COINGECKO_API_KEY, CMC_API_KEY, PUMPFUN_API_KEY, X_BEARER_TOKEN
 ```
 
 Producing the single-line JSON / base64:
@@ -135,7 +141,7 @@ jq -c . service-account.json
 base64 -w0 service-account.json
 ```
 
-> **Docker / Docker Compose:** `docker-compose.yml` already reads `.env` optionally (`env_file: .env`) and declares every variable from `.env.example` explicitly in its `environment` section using `${VAR:-default}` interpolation (`PUBLIC_FIREBASE_*`, `FIREBASE_SERVICE_ACCOUNT_JSON`, `FIREBASE_SERVICE_ACCOUNT_BASE64`, `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `FIREBASE_PRIVATE_KEY_ID`, `OPENROUTER_*`, `HELIUS_API_KEY`, `SOLANA_RPC_URL`, `WHALE_WEBHOOK_SECRET`, `CRON_SECRET`, `AUTOMATION_*`, `HOST`, `PORT`). The Dockerfile does not copy `.env` into the image, so secrets only enter through runtime environment variables and it is enough to fill `.env` without editing `docker-compose.yml`. In production you can also inject values from your orchestrator's secret manager (variables already set on the host still take precedence in Compose interpolation).
+> **Docker / Docker Compose:** `docker-compose.yml` already reads `.env` optionally (`env_file: .env`) and declares every variable from `.env.example` explicitly in its `environment` section using `${VAR:-default}` interpolation (`PUBLIC_FIREBASE_*`, `FIREBASE_SERVICE_ACCOUNT_JSON`, `FIREBASE_SERVICE_ACCOUNT_BASE64`, `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `FIREBASE_PRIVATE_KEY_ID`, `OPENROUTER_*`, `HELIUS_API_KEY`, `SOLANA_RPC_URL`, `WHALE_WEBHOOK_SECRET`, `BRAVE_SEARCH_API_KEY`, `EXA_API_KEY`, `TAVILY_API_KEY`, `BIRDEYE_API_KEY`, `COINGECKO_API_KEY`, `CMC_API_KEY`, `PUMPFUN_API_KEY`, `X_BEARER_TOKEN`, `CRON_SECRET`, `AUTOMATION_*`, `HOST`, `PORT`). The Dockerfile does not copy `.env` into the image, so secrets only enter through runtime environment variables and it is enough to fill `.env` without editing `docker-compose.yml`. In production you can also inject values from your orchestrator's secret manager (variables already set on the host still take precedence in Compose interpolation).
 
 If the env is incomplete, the app **shows no data** and instead renders the setup guide screen listing the missing variables.
 
@@ -179,18 +185,16 @@ users/{uid}/appState/agent    → { json: "<AI agent state>", updatedAt, schemaV
 users/{uid}/agentInbox/whaleWebhook → { signals: [...], updatedAt }
 ```
 
-The `appState/trading` document stores the balance, positions, open orders, trade history, watchlist (favorites), active pair and timeframe; `appState/agent` stores model routing, presets, guardrails, automation settings (including discovery intensity and the Whale Scrapper), the top-100 whale watchlist with positions, whale signals and their analyses, the playbook, debates and weekly reviews, and the last scrape/webhook status. The whale webhook signal inbox is stored separately in `users/{uid}/agentInbox/whaleWebhook`. Only the server (service account) accesses these documents; the `/api/state/[section]` endpoint takes the UID from the ID token, so a user can never read or write another user's state. The client keeps a per-UID cache in `localStorage` (`king-trade-solana-v1:{uid}`, `king-trade-agent-v1:{uid}`, `king-trade-sync-meta-v1:{uid}`) and migrates legacy data once on first sign-in.
-
-> **Planned change:** the `trading` state will move to a position-based schema (version 2) with a cash ledger — see [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md), section "Target data model". Approval, limits and the auth flow described here do not change.
+The `appState/trading` document stores schema version 2: balance, mint-keyed positions with their fills and compact decision records, cash ledger, equity history, ratings, notes, team-watch flags, open orders, watchlist (favorites), selected mint and timeframe. `appState/agent` stores schema version 2 of the AI Trading Team: team switch, execution mode, per-agent switches and model configs with fallbacks, schedules, Hunter thresholds, LLM budget and introspection apply mode; Supervisor-controlled market regime, active capital and agent pauses; signals, proposals with recorded stages, decisions, position plans and reviews; playbook versions, introspection reports and the optional whale watchlist/signals/scraper state. Legacy trading and ten-module agent states are migrated automatically (team switched off after migration). The whale webhook signal inbox is stored separately in `users/{uid}/agentInbox/whaleWebhook` and is read only when *Use whale signals* is on. Only the server (service account) accesses these documents; the `/api/state/[section]` endpoint takes the UID from the ID token, so a user can never read or write another user's state. The client keeps a per-UID cache in `localStorage` (`king-trade-solana-v1:{uid}`, `king-trade-agent-v1:{uid}`, `king-trade-sync-meta-v1:{uid}`) and backs up legacy trading data before migration.
 
 ### 4.4 AI limit enforcement
 
 | Rule | Detail |
 | --- | --- |
 | Reset timezone | **WIB (UTC+7)** — the quota resets every day at **00:00 WIB** (`todayWib()`) |
-| Covered actions | AI actions on `/api/agent/scan-opportunities`, `/api/agent/analyze-wallet`, `/api/agent/whale-analyze`, `/api/agent/debate-trade`, `/api/agent/weekly-review` |
-| Accounting | Every action = **1 run** + the estimated OpenRouter cost (`estimatedCostUsd`; a debate sums all of its LLM calls). In simulation mode (no `OPENROUTER_API_KEY`) the cost is $0 but the run still counts. |
-| Not AI actions | `/api/agent/models`, `/api/agent/whale-scraper`, `/api/agent/whale-signals`, `/api/markets`, `/api/prices`, `/api/candles`, `/api/state/*` do not consume quota |
+| Covered actions | Live agent calls made through `/api/agent/run`, `/api/agent/introspect`, `/api/agent/positions/[id]/review`, and the server automation team loop (Hunter, Researcher, Analyst, Advocate, Supervisor, Coach). Each live agent call = **1 AI action** + estimated OpenRouter cost. |
+| Accounting | One run per agent thinking call (a malformed answer retried once counts as a second call). Deterministic stages - hard filters, price triggers, plan/watch toggles, decisions, user approvals and rejections - cost no AI action. In simulation mode (no `OPENROUTER_API_KEY`) there are no LLM calls and the estimated cost is $0; the manual run/introspection endpoints still check the quota before starting. |
+| Not AI actions | `/api/agent/models`, `/api/agent/whale-scraper`, `/api/agent/whale-signals`, `/api/agent/decisions/[id]/approve`, `/api/agent/decisions/[id]/reject`, `/api/agent/positions/[id]/watch`, `/api/agent/playbook`, `/api/tokens`, `/api/ohlcv`, `/api/markets`, `/api/prices`, `/api/candles`, `/api/state/*` do not consume quota |
 | Check | Runs before the AI action starts; when exhausted → `429` with code `AI_RUN_LIMIT` or `AI_COST_LIMIT` and a message shown as a toast in the UI |
 | Value bounds | `dailyAiRuns`: integer `0–100000`; `dailyAiCostUsd`: number `0–1000`. A value of `0` blocks the user's AI actions |
 | Master Admin | Not limited (still counted in statistics) |
@@ -198,7 +202,7 @@ The `appState/trading` document stores the balance, positions, open orders, trad
 ### 4.5 Where usage is shown in the app
 
 - **Account menu in TopNav** (click the avatar/initials at the top right): name, email, role, progress of **AI actions today** and **AI cost today** against the limits, the **Admin Panel** link (Master Admin only) and the **Sign out** button.
-- **`/agent` page**: **Daily AI Quota** badge next to the LLM cost today (for non-admin users).
+- **`/agent` page (AI Trading Team)**: **Daily AI Quota** and LLM budget today in the header, plus the decisions waiting for approval badge (for non-admin users).
 - **`/admin` page**: totals for pending/active/suspended, total AI actions and estimated AI cost today, status filter, search by name/email/UID, user cards with usage progress, and the limit form plus the approve/suspend buttons.
 
 ---
@@ -217,14 +221,17 @@ The `appState/trading` document stores the balance, positions, open orders, trad
 | `GET /api/prices` | Approved | Legacy CoinGecko price endpoint for the 9 fallback tokens |
 | `GET /api/state/[section]`, `PUT /api/state/[section]` | Approved (own state only) | Read/write the user's `trading` or `agent` state in Firestore `users/{uid}/appState/{section}` (max 800 KB) |
 | `GET /api/agent/models` | Approved | OpenRouter model catalog |
-| `POST /api/agent/scan-opportunities` | Approved + quota | AI action (1 run + cost) |
-| `POST /api/agent/analyze-wallet` | Approved + quota | AI action (1 run + cost) |
+| `POST /api/agent/run` | Approved + quota | Run one agent now (`{ agent, symbol? }`): Hunter scan, Researcher/Analyst scan, Supervisor market check or advance pending proposals; live calls count as AI actions. Coach is run through `/api/agent/introspect`. |
+| `POST /api/agent/decisions/[id]/approve`, `POST /api/agent/decisions/[id]/reject` | Approved | Approve or reject a decision waiting in semi-auto mode. Approval executes on the server through the shared engine; approvals older than 30 minutes expire (`410 APPROVAL_EXPIRED`). No AI quota. |
+| `POST /api/agent/positions/[id]/watch` | Approved | Turn *Let the team watch this position* on or off for a user-opened position (`{ enabled }`). The plan is created on the next scheduler tick; turning it off removes the plan. No AI quota. |
+| `POST /api/agent/positions/[id]/review` | Approved + quota | Ask the team to review an open position, or store Analyst/Researcher/Supervisor comments on a closed position next to the rating. |
+| `GET/POST /api/agent/introspect` | Approved + quota (POST) | List past introspection reports, or run a manual Coach introspection now (1 live agent call; reviews positions closed since `lastIntrospectionAt`). |
+| `GET/POST /api/agent/playbook` | Approved | Read the playbook, approve/reject a proposed revision, roll back to a version, or save manual rule edits as a new version. No AI quota. |
+| `GET /api/tokens?mints=a,b` | Approved | Resolve mint addresses into token records (DexScreener for pooled tokens, pump.fun for bonding-curve tokens; 60-second cache). No AI quota. |
+| `GET /api/ohlcv?mint=&tf=` | Approved | Real OHLCV candles (GeckoTerminal primary, Birdeye optional) with a `source` flag (`live` or `simulated` with no candles). No AI quota. |
 | `GET/POST /api/agent/whale-scraper` | Approved | Scrape the top 100 wallets + update positions + register the Helius webhook (no AI quota) |
 | `GET/POST /api/agent/whale-signals` | Approved | Fetch and acknowledge the user's whale webhook signal queue |
-| `POST /api/agent/whale-analyze` | Approved + quota | AI action analysing a whale trade signal (1 run + cost) |
-| `POST /api/webhooks/whale` | Public + `WHALE_WEBHOOK_SECRET` | Receive whale trade notifications from Helius and store them in the inbox of the matching `uid` |
-| `POST /api/agent/debate-trade` | Approved + quota | AI action (1 run + the total cost of several LLM calls) |
-| `POST /api/agent/weekly-review` | Approved + quota | AI action (1 run + cost) |
+| `POST /api/webhooks/whale` | Public + `WHALE_WEBHOOK_SECRET` | Receive whale trade notifications from Helius and store them in the inbox of the matching `uid` (used only when *Use whale signals* is on) |
 | `GET/POST /api/cron/automation` | Public + `CRON_SECRET` | Trigger one server automation cycle for all approved users (optionally `?uid=`) |
 
 **Important error codes:**
@@ -243,7 +250,7 @@ The `appState/trading` document stores the balance, positions, open orders, trad
 
 > The pages `/`, `/agent` and `/admin` are rendered behind the client-side gate in the root layout; no sensitive data is server-rendered before the session is verified. All data and real actions go through the `/api/*` endpoints protected by `src/hooks.server.ts`.
 
-> **Planned change:** the AI Trading Team ([AI_TEAM.md](AI_TEAM.md)) replaces the `/api/agent/*` endpoints above: `run`, decision `approve`/`reject`, position `watch` and `review`, `introspect` and `playbook` are added; the `scan-opportunities`, `debate-trade`, `analyze-wallet`, `whale-analyze` and `weekly-review` routes are removed; the whale tracker endpoints and the public whale webhook stay as an optional Hunter input. A token-resolution endpoint, `GET /api/tokens`, is added for tokens discovered by the team. The quota then counts **one action per agent call**. The authentication, approval and limit rules on this page do not change.
+> **Implemented in v3.0.0:** the AI Trading Team ([AI_TEAM.md](AI_TEAM.md)) replaced the ten-module AI room. The legacy `scan-opportunities`, `debate-trade`, `analyze-wallet`, `whale-analyze` and `weekly-review` routes were removed; the whale tracker endpoints and the public whale webhook stay as an optional Hunter input. Authentication, approval and limit rules on this page did not change.
 
 ---
 

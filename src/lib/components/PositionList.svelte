@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { Eye, EyeOff, RefreshCw } from '@lucide/svelte';
 	import { store } from '#lib/store.svelte.ts';
+	import { agentStore } from '#lib/agent/store.svelte.ts';
 	import { formatPrice, formatQty, formatUsdc } from '#lib/market.ts';
 	import { shortMint, signedUsdc } from '#lib/trading/display.ts';
 
@@ -13,6 +15,18 @@
 	function pick(mint: string) {
 		store.selectMint(mint);
 		onSelect?.();
+	}
+
+	function handleRowKeydown(event: KeyboardEvent, mint: string) {
+		if (event.key === 'Enter' || event.key === ' ') {
+			event.preventDefault();
+			pick(mint);
+		}
+	}
+
+	async function toggleWatch(event: MouseEvent, positionId: string, enabled: boolean) {
+		event.stopPropagation();
+		await agentStore.toggleTeamWatch(positionId, enabled);
 	}
 </script>
 
@@ -30,9 +44,11 @@
 	</div>
 	<div class="min-h-0 flex-1 overflow-y-auto">
 		{#each store.positions as position (position.id)}
-			<button
-				type="button"
+			<div
+				role="button"
+				tabindex="0"
 				onclick={() => pick(position.mint)}
+				onkeydown={(event) => handleRowKeydown(event, position.mint)}
 				aria-pressed={position.mint === store.selectedMint}
 				class="w-full cursor-pointer border-b border-slate-800/40 px-3 py-2.5 text-left transition hover:bg-[#0f1621] focus-visible:bg-[#0f1621] focus-visible:outline-none {position.mint ===
 				store.selectedMint
@@ -55,6 +71,33 @@
 										{shortMint(position.mint)}
 									</span>
 								{/if}
+								{#if position.openedBy === 'agent'}
+									<span
+										class="shrink-0 text-purple-300"
+										title="Opened and watched by the AI team"
+									>
+										<Eye class="h-3 w-3" />
+									</span>
+								{:else}
+									<button
+										type="button"
+										disabled={Boolean(agentStore.busyPositionId)}
+										onclick={(event) => void toggleWatch(event, position.id, !position.teamWatch)}
+										aria-label={position.teamWatch ? 'Turn off team watch' : 'Let the team watch this position'}
+										title={position.teamWatch ? 'Team watch on — click to turn off' : 'Let the team watch this position'}
+										class="shrink-0 cursor-pointer rounded p-0.5 transition disabled:cursor-not-allowed disabled:opacity-40 {position.teamWatch
+											? 'text-emerald-300 hover:bg-emerald-500/10'
+											: 'text-slate-500 hover:bg-slate-800 hover:text-slate-200'}"
+									>
+										{#if agentStore.busyPositionId === position.id}
+											<RefreshCw class="h-3 w-3 animate-spin" />
+										{:else if position.teamWatch}
+											<Eye class="h-3 w-3" />
+										{:else}
+											<EyeOff class="h-3 w-3" />
+										{/if}
+									</button>
+								{/if}
 							</div>
 							<div class="mt-0.5 font-mono text-[10px] text-slate-500">
 								{formatQty(position.remainingAmount)} · {formatPrice(position.avgEntry)}
@@ -69,7 +112,7 @@
 						</div>
 					</div>
 				</div>
-			</button>
+			</div>
 		{/each}
 	</div>
 {/if}

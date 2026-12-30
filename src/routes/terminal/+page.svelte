@@ -26,6 +26,7 @@
 	let tokenParam = $state<string | null>(null);
 	let urlTokenResolved = $state(false);
 	let userPicked = $state(false);
+	let requestedMintResolution = $state(false);
 
 	let searchActive = $derived(Boolean(searchQuery.trim()) || browseMarkets);
 	let validWatchlistTokens = $derived(
@@ -72,6 +73,12 @@
 				store.selectMint(token.mint);
 				urlTokenResolved = true;
 				return;
+			}
+			// A direct mint link may point to a Hunter-discovered token (e.g. pump.fun) that is
+			// not in the catalog yet: resolve it through GET /api/tokens.
+			if (!requestedMintResolution && tokenParam.trim().length >= 32) {
+				requestedMintResolution = true;
+				void store.resolveTokenMints([tokenParam.trim()]);
 			}
 		}
 		if (urlTokenResolved || userPicked) return;

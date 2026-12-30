@@ -134,6 +134,11 @@ class TradingStore {
 	private bootstrapPromise: Promise<void> | null = null;
 	private pendingLegacyRaw: Record<string, unknown> | null = null;
 	private uid = 'local';
+	private resolvedTokens = new Map<string, SolanaToken>();
+	private resolvingMints = new Set<string>();
+	private lastResolveAttempt = new Map<string, number>();
+	private refreshResolvedInFlight = false;
+	private lastResolvedRefreshAt = 0;
 
 	tokenByMint = $derived(new Map(this.tokens.map((token) => [token.mint, token])));
 	priceByMint = $derived(new Map(this.tokens.map((token) => [token.mint, token.price])));
@@ -224,6 +229,142 @@ class TradingStore {
 		this.timeframe = state.timeframe;
 	}
 
+	/** Applies a schema v2 trading state returned by a server endpoint (does not mark it dirty). */
+	applyRemoteSnapshot(raw: unknown): void {
+		if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+		if (!isTradingStateV2(raw)) return;
+		this.applyTradingState(normalizeTradingStateV2(raw));
+		this.saveToStorage({ skipCloud: true });
+		void this.resolveTokenMints(this.referencedMints());
+	}
+
+	/** Every mint the trading state refers to: positions, open orders, watchlist and selection. */
+	referencedMints(): string[] {
+		const mints = new Set<string>();
+		for (const position of this.positionRecords) {
+			if (position.mint) mints.add(position.mint);
+		}
+		for (const order of this.openOrders) {
+			if (order.mint) mints.add(order.mint);
+		}
+		for (const mint of this.favorites) if (mint) mints.add(mint);
+		if (this.selectedMint) mints.add(this.selectedMint);
+		return [...mints];
+	}
+
+	private normalizeResolvedToken(raw: SolanaToken): SolanaToken | null {
+		if (!raw || typeof raw !== 'object') return null;
+		const mint = typeof raw.mint === 'string' ? raw.mint.trim() : '';
+		if (!mint) return null;
+		const price = Number(raw.price);
+		if (!Number.isFinite(price) || price <= 0) return null;
+		const existing = this.tokenByMint.get(mint);
+		const prevPrice = existing?.price ?? price;
+		return {
+			symbol: String(raw.symbol || mint.slice(0, 4)).trim().toUpperCase().slice(0, 16),
+			name: String(raw.name || raw.symbol || mint.slice(0, 6)).trim().slice(0, 80),
+			mint,
+			category: normalizeTokenCategory(raw.category) ?? 'Other',
+			accent: raw.accent || existing?.accent || '#9945ff',
+			decimals: Number.isFinite(Number(raw.decimals)) ? Number(raw.decimals) : 6,
+			price,
+			prevPrice,
+			change24h: Number.isFinite(Number(raw.change24h)) ? Number(raw.change24h) : 0,
+			high24h: Number(raw.high24h) > 0 ? Number(raw.high24h) : price,
+			low24h: Number(raw.low24h) > 0 ? Number(raw.low24h) : price,
+			volume24h: Number.isFinite(Number(raw.volume24h)) ? Number(raw.volume24h) : 0,
+			liquidity: Number.isFinite(Number(raw.liquidity)) ? Number(raw.liquidity) : 0,
+			marketCap: Number.isFinite(Number(raw.marketCap)) ? Number(raw.marketCap) : 0,
+			lastDirection:
+				existing && price > existing.price ? 'up' : existing && price < existing.price ? 'down' : 'flat'
+		};
+	}
+
+	private mergeResolvedTokens(rawTokens: SolanaToken[]): void {
+		if (rawTokens.length === 0) return;
+		const byMint = new Map(this.tokens.map((token) => [token.mint, token]));
+		let changed = false;
+		for (const raw of rawTokens) {
+			const token = this.normalizeResolvedToken(raw);
+			if (!token) continue;
+			const existing = byMint.get(token.mint);
+			if (existing) {
+				// Resolved (non-catalog) tokens are refreshed; catalog tokens keep the market price.
+				if (!this.resolvedTokens.has(token.mint)) continue;
+				byMint.set(token.mint, token);
+				this.resolvedTokens.set(token.mint, token);
+				changed = true;
+				continue;
+			}
+			byMint.set(token.mint, token);
+			this.resolvedTokens.set(token.mint, token);
+			changed = true;
+		}
+		if (changed) this.tokens = [...byMint.values()];
+	}
+
+	/**
+	 * Resolves mint addresses that are not in the catalog into token records through
+	 * GET /api/tokens?mints=... so positions, orders, proposals and the watchlist can be
+	 * shown, paper-traded and valued correctly (pump.fun bonding-curve tokens included).
+	 */
+	async resolveTokenMints(mints: string[]): Promise<void> {
+		if (typeof window === 'undefined') return;
+		const unique = [...new Set(mints.map((mint) => String(mint ?? '').trim()).filter(Boolean))];
+		const now = Date.now();
+		const toFetch = unique.filter((mint) => {
+			if (this.tokenByMint.has(mint)) return false;
+			if (this.resolvingMints.has(mint)) return false;
+			const last = this.lastResolveAttempt.get(mint) ?? 0;
+			return now - last > 15_000;
+		});
+		if (toFetch.length === 0) return;
+		for (const mint of toFetch) {
+			this.resolvingMints.add(mint);
+			this.lastResolveAttempt.set(mint, now);
+		}
+		try {
+			for (let offset = 0; offset < toFetch.length; offset += 50) {
+				const batch = toFetch.slice(offset, offset + 50);
+				try {
+					const res = await apiFetch(`/api/tokens?mints=${encodeURIComponent(batch.join(','))}`);
+					if (!res.ok) continue;
+					const data = (await res.json()) as { tokens?: SolanaToken[] };
+					if (Array.isArray(data.tokens)) this.mergeResolvedTokens(data.tokens);
+				} catch {
+					// Token resolution is best-effort; the position remains valued at its entry.
+				}
+			}
+		} finally {
+			for (const mint of toFetch) this.resolvingMints.delete(mint);
+		}
+	}
+
+	/** Refreshes prices for resolved (non-catalog) tokens on the market sync. */
+	private async refreshResolvedTokens(): Promise<void> {
+		if (this.refreshResolvedInFlight) return;
+		const now = Date.now();
+		if (now - this.lastResolvedRefreshAt < 45_000) return;
+		const referenced = new Set(this.referencedMints());
+		const mints = [...this.resolvedTokens.keys()].filter((mint) => referenced.has(mint));
+		if (mints.length === 0) return;
+		this.refreshResolvedInFlight = true;
+		this.lastResolvedRefreshAt = now;
+		try {
+			for (let offset = 0; offset < mints.length; offset += 50) {
+				const batch = mints.slice(offset, offset + 50);
+				const res = await apiFetch(`/api/tokens?mints=${encodeURIComponent(batch.join(','))}`);
+				if (!res.ok) continue;
+				const data = (await res.json()) as { tokens?: SolanaToken[] };
+				if (Array.isArray(data.tokens)) this.mergeResolvedTokens(data.tokens);
+			}
+		} catch {
+			// Best-effort refresh; the previous resolved price is kept.
+		} finally {
+			this.refreshResolvedInFlight = false;
+		}
+	}
+
 	destroy() {
 		if (this.tickTimer) clearInterval(this.tickTimer);
 		if (this.syncTimer) clearInterval(this.syncTimer);
@@ -267,6 +408,7 @@ class TradingStore {
 			const added = this.sampleEquityPoint(false);
 			if (added) this.saveToStorage({ skipCloud: true });
 		}
+		void this.resolveTokenMints(this.referencedMints());
 
 		this.cloudSync = new CloudStateSync({
 			section: 'trading',
@@ -323,6 +465,7 @@ class TradingStore {
 			this.applyTradingState(normalizeTradingStateV2(data));
 			this.sampleEquityPoint(false);
 			this.saveToStorage({ skipCloud: true });
+			void this.resolveTokenMints(this.referencedMints());
 			return false;
 		}
 		this.backupLegacyState(data);
@@ -333,6 +476,7 @@ class TradingStore {
 		this.applyTradingState(migrated.state);
 		this.sampleEquityPoint(false);
 		this.saveToStorage({ skipCloud: true });
+		void this.resolveTokenMints(this.referencedMints());
 		return true;
 	}
 
@@ -393,8 +537,20 @@ class TradingStore {
 						token.price > prevPrice ? 'up' : token.price < prevPrice ? 'down' : 'flat'
 				};
 			});
+			// Keep resolved non-catalog tokens (e.g. pump.fun) alongside the catalog; if a
+			// resolved token later appears in the catalog, the catalog record takes over.
+			const catalogMints = new Set(nextTokens.map((token) => token.mint));
+			for (const [mint, token] of [...this.resolvedTokens]) {
+				if (catalogMints.has(mint)) {
+					this.resolvedTokens.delete(mint);
+					continue;
+				}
+				if (!nextTokens.some((item) => item.mint === mint)) nextTokens.push(token);
+			}
 
 			this.tokens = nextTokens;
+			void this.resolveTokenMints(this.referencedMints());
+			void this.refreshResolvedTokens();
 			const legacyPending = this.pendingLegacyRaw !== null;
 			let selectedChanged = false;
 			if (!nextTokens.some((token) => token.mint === this.selectedMint)) {

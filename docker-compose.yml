@@ -30,15 +30,27 @@ services:
       FIREBASE_PRIVATE_KEY: "${FIREBASE_PRIVATE_KEY:-}"
       FIREBASE_PRIVATE_KEY_ID: "${FIREBASE_PRIVATE_KEY_ID:-}"
 
-      # OpenRouter (optional — live AI Trading Room)
+      # OpenRouter (optional - live AI Trading Team; without it the team runs in simulation mode)
       OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
       OPENROUTER_SITE_URL: "${OPENROUTER_SITE_URL:-http://localhost:5173}"
       OPENROUTER_APP_NAME: "${OPENROUTER_APP_NAME:-King Trade}"
 
-      # Solana on-chain data sources & Whale Scrapper webhook (optional)
+      # On-chain checks for the Hunter & optional Whale Scrapper webhook
       HELIUS_API_KEY: "${HELIUS_API_KEY:-}"
       SOLANA_RPC_URL: "${SOLANA_RPC_URL:-}"
       WHALE_WEBHOOK_SECRET: "${WHALE_WEBHOOK_SECRET:-}"
+
+      # Researcher web search (one of Brave, Exa or Tavily; optional)
+      BRAVE_SEARCH_API_KEY: "${BRAVE_SEARCH_API_KEY:-}"
+      EXA_API_KEY: "${EXA_API_KEY:-}"
+      TAVILY_API_KEY: "${TAVILY_API_KEY:-}"
+
+      # Optional data sources
+      BIRDEYE_API_KEY: "${BIRDEYE_API_KEY:-}"
+      COINGECKO_API_KEY: "${COINGECKO_API_KEY:-}"
+      CMC_API_KEY: "${CMC_API_KEY:-}"
+      PUMPFUN_API_KEY: "${PUMPFUN_API_KEY:-}"
+      X_BEARER_TOKEN: "${X_BEARER_TOKEN:-}"
 
       # Server automation (cron) — runs without a browser
       CRON_SECRET: "${CRON_SECRET:-}"
