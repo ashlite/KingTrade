@@ -4,7 +4,12 @@
 			"version": "Unreleased",
 			"date": null,
 			"title": "",
-			"changes": []
+			"changes": [
+				{
+					"type": "fixed",
+					"text": "AI Trading Team header layout with a long market summary: the controls row now uses a shrinkable middle column, the execution-mode buttons stay on one line, and the long summary is truncated with a tooltip instead of stretching the grid."
+				}
+			]
 		},
 		{
 			"version": "3.0.1",

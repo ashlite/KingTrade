@@ -169,15 +169,15 @@
 				</div>
 			</div>
 
-			<div class="mt-3 grid gap-2.5 lg:grid-cols-[auto_1fr_auto]">
-				<div class="flex items-center gap-1 rounded-xl border border-slate-800 bg-[#080d14] p-1">
+			<div class="mt-3 grid gap-2.5 lg:grid-cols-[auto_minmax(0,1fr)_auto]">
+				<div class="flex w-fit shrink-0 flex-nowrap items-center gap-1 rounded-xl border border-slate-800 bg-[#080d14] p-1">
 					{#each MODES as mode (mode.key)}
 						<button
 							type="button"
 							title={mode.hint}
 							onclick={() => agentStore.setExecutionMode(mode.key)}
 							aria-pressed={agentStore.executionMode === mode.key}
-							class="cursor-pointer rounded-lg px-2.5 py-1.5 text-[10px] font-bold transition {agentStore.executionMode === mode.key
+							class="cursor-pointer whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[10px] font-bold transition {agentStore.executionMode === mode.key
 								? 'bg-[#151e2c] text-white ring-1 ring-purple-500/40'
 								: 'text-slate-400 hover:text-slate-200'}"
 						>
@@ -186,22 +186,22 @@
 					{/each}
 				</div>
 
-				<div class="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-[#080d14] px-3 py-2">
-					<span class="rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase {regimeClass}">
+				<div class="flex min-w-0 items-center gap-2 overflow-hidden rounded-xl border border-slate-800 bg-[#080d14] px-3 py-2">
+					<span class="shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold whitespace-nowrap uppercase {regimeClass}">
 						Market: {agentStore.market.regime}
 					</span>
-					<span class="font-mono text-[10px] text-slate-300">
+					<span class="shrink-0 font-mono text-[10px] whitespace-nowrap text-slate-300">
 						Active capital {agentStore.market.activeCapitalPct}%
 					</span>
 					<span class="min-w-0 flex-1 truncate text-[10px] text-slate-500" title={agentStore.market.summary}>
 						{agentStore.market.summary}
 					</span>
-					<span class="font-mono text-[9px] text-slate-600">
+					<span class="hidden shrink-0 font-mono text-[9px] whitespace-nowrap text-slate-600 sm:inline">
 						{agentStore.market.checkedAt ? formatTimeAgo(agentStore.market.checkedAt) : 'not checked yet'}
 					</span>
 				</div>
 
-				<div class="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-[#080d14] px-3 py-2 text-right">
+				<div class="flex shrink-0 flex-wrap items-center justify-end gap-2 rounded-xl border border-slate-800 bg-[#080d14] px-3 py-2 text-right">
 					{#if authStore.isMaster}
 						<div>
 							<div class="text-[9px] tracking-wider text-slate-500 uppercase">Daily AI quota</div>
