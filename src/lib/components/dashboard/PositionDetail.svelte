@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import { X, ExternalLink, ArrowUpRight } from '@lucide/svelte';
-	import { goto } from '$app/navigation';
 	import DecisionCard from './DecisionCard.svelte';
 	import RatingForm from '../RatingForm.svelte';
 	import { store } from '#lib/store.svelte.ts';
@@ -31,11 +30,6 @@
 	);
 	let duration = $derived(formatDuration(position.openedAt, position.closedAt ?? Date.now()));
 	let fills = $derived([...position.fills].sort((a, b) => a.timestamp - b.timestamp));
-
-	function openInTerminal() {
-		store.selectMint(position.mint);
-		void goto('/');
-	}
 
 	function handleKeydown(event: KeyboardEvent) {
 		if (event.key === 'Escape') onclose();
@@ -89,13 +83,12 @@
 				</div>
 			</div>
 			<div class="flex shrink-0 items-center gap-1.5">
-				<button
-					type="button"
-					onclick={openInTerminal}
+				<a
+					href={`/terminal?token=${encodeURIComponent(position.mint)}`}
 					class="flex cursor-pointer items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[10px] font-bold text-emerald-300 transition hover:bg-emerald-500/20"
 				>
 					Open in terminal <ArrowUpRight class="h-3 w-3" />
-				</button>
+				</a>
 				<button
 					type="button"
 					onclick={onclose}
@@ -282,13 +275,12 @@
 
 		<footer class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 bg-[#080d14] px-4 py-3">
 			<span class="font-mono text-[9px] text-slate-500">Position {position.id}</span>
-			<button
-				type="button"
-				onclick={openInTerminal}
+			<a
+				href={`/terminal?token=${encodeURIComponent(position.mint)}`}
 				class="flex cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-[11px] font-bold text-emerald-300 transition hover:bg-emerald-500/20"
 			>
 				Open in terminal <ExternalLink class="h-3.5 w-3.5" />
-			</button>
+			</a>
 		</footer>
 	</div>
 </div>

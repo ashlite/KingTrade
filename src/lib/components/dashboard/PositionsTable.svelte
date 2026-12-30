@@ -58,7 +58,7 @@
 				their details will appear here.
 			</p>
 			<a
-				href="/"
+				href="/terminal"
 				class="mt-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 text-[11px] font-bold text-emerald-300 transition hover:bg-emerald-500/20"
 			>
 				Go to Terminal

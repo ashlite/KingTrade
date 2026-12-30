@@ -122,8 +122,10 @@
 		<!-- Primary Navigation -->
 		<nav class="ml-1 flex items-center gap-1 rounded-lg border border-slate-800/80 bg-[#06090e] p-0.5">
 			<a
-				href="/dashboard"
-				class="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold transition {page.url.pathname.startsWith('/dashboard')
+				href="/"
+				title="Portfolio Dashboard"
+				aria-label="Portfolio Dashboard"
+				class="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold transition {page.url.pathname === '/'
 					? 'bg-emerald-500/15 text-emerald-200 ring-1 ring-emerald-500/35'
 					: 'text-slate-400 hover:text-slate-200'}"
 			>
@@ -131,8 +133,10 @@
 				<span class="hidden sm:inline">Dashboard</span>
 			</a>
 			<a
-				href="/"
-				class="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold transition {page.url.pathname === '/'
+				href="/terminal"
+				title="Trading Terminal"
+				aria-label="Trading Terminal"
+				class="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold transition {page.url.pathname.startsWith('/terminal')
 					? 'bg-slate-800 text-white'
 					: 'text-slate-400 hover:text-slate-200'}"
 			>
@@ -141,12 +145,14 @@
 			</a>
 			<a
 				href="/agent"
+				title="AI Trading Room"
+				aria-label="AI Trading Room"
 				class="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold transition {page.url.pathname.startsWith('/agent')
 					? 'bg-purple-500/20 text-purple-200 ring-1 ring-purple-500/40'
 					: 'text-slate-400 hover:text-slate-200'}"
 			>
 				<Bot class="h-3.5 w-3.5" />
-				<span>AI Agent</span>
+				<span class="hidden sm:inline">AI Trading Room</span>
 				{#if agentStore.autoTraderEnabled}
 					<span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
 				{/if}

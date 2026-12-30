@@ -4,7 +4,28 @@
 			"version": "Unreleased",
 			"date": null,
 			"title": "",
-			"changes": []
+			"changes": [
+				{
+					"type": "added",
+					"text": "Position-first trading terminal at /terminal: the left panel shows open positions with live unrealized PnL and a watchlist with star toggles; token search returns matches by symbol, name or mint and offers a secondary Browse all markets view with category filters and market-cap ordering. Duplicate symbols display a mint suffix."
+				},
+				{
+					"type": "added",
+					"text": "Selection rules on /terminal: a direct /terminal?token=<mint> link (or a unique catalog symbol) is honoured, otherwise the first open position is selected, then the first watchlist entry, and with neither an empty state offers Search a token and Fund account (deposit modal)."
+				},
+				{
+					"type": "added",
+					"text": "Trade panel Close position flow with an optional closing note that is stored as the position's closing record on the dashboard; open orders for the selected token are listed under the trade panel with cancel buttons and a link to all orders on the dashboard. Mobile drawers provide access to positions, watchlist and search."
+				},
+				{
+					"type": "changed",
+					"text": "The home page / is now the Portfolio Dashboard; the previous dashboard URL /dashboard permanently redirects to / (keeping query parameters), and Open in terminal links point to /terminal?token=<mint>. Top navigation order is now Dashboard, Terminal, AI Trading Room and Admin."
+				},
+				{
+					"type": "removed",
+					"text": "The portfolio dock was removed from the terminal (its content lives on the dashboard) and the old token list panel was replaced by the new token search and browse component."
+				}
+			]
 		},
 		{
 			"version": "1.9.0",

@@ -17,6 +17,8 @@
 	let priority = $state<PriorityTier>('fast');
 	let showSettings = $state(false);
 	let lastTokenMint = '';
+	let closePromptOpen = $state(false);
+	let closeNote = $state('');
 
 	let token = $derived(store.selectedToken);
 	let holdingQty = $derived(store.availableAmount(token.mint));
@@ -55,6 +57,8 @@
 			limitPrice = formatPriceRaw(store.selectedToken.price);
 			amountInput = side === 'buy' ? '250' : '';
 			tradeNote = '';
+			closePromptOpen = false;
+			closeNote = '';
 		}
 	});
 
@@ -124,6 +128,25 @@
 				tradeNote = '';
 				amountInput = side === 'buy' ? '250' : '';
 			}
+		}
+	}
+
+	function confirmClosePosition() {
+		const note = closeNote.trim() || undefined;
+		const pendingRun = pendingDebate(token.symbol);
+		const result = store.executeMarketOrder(
+			token.mint,
+			'sell',
+			holdingQty,
+			slippagePct,
+			priority,
+			{ note, decisionId: pendingRun?.runId }
+		);
+		if (result.ok) {
+			closePromptOpen = false;
+			closeNote = '';
+			amountInput = '';
+			tradeNote = '';
 		}
 	}
 
@@ -295,6 +318,61 @@
 				</button>
 			{/each}
 		</div>
+
+		{#if holdingQty > 0 && !closePromptOpen}
+			<div class="flex items-center justify-between gap-2 rounded-lg border border-rose-500/25 bg-rose-500/5 px-3 py-2">
+				<div>
+					<div class="text-[10px] font-bold text-rose-300">Close position</div>
+					<div class="text-[9px] text-slate-500">Sell all {formatQty(holdingQty)} {token.symbol} at market</div>
+				</div>
+				<button
+					type="button"
+					onclick={() => {
+						closePromptOpen = true;
+						closeNote = '';
+					}}
+					class="cursor-pointer whitespace-nowrap rounded-lg border border-rose-500/35 bg-rose-500/15 px-2.5 py-1.5 text-[10px] font-bold text-rose-200 transition hover:bg-rose-500/25"
+				>
+					Close position
+				</button>
+			</div>
+		{/if}
+
+		{#if closePromptOpen}
+			<div class="rounded-lg border border-rose-500/30 bg-[#0b0f16] p-3">
+				<div class="text-[11px] font-bold text-white">Close {token.symbol} position</div>
+				<p class="mt-0.5 text-[10px] leading-relaxed text-slate-400">
+					Sells your full available size ({formatQty(holdingQty)} {token.symbol}) at market. Add an optional
+					closing note for your records and rating.
+				</p>
+				<textarea
+					bind:value={closeNote}
+					rows="2"
+					maxlength="280"
+					placeholder="Why are you closing? (optional)"
+					class="mt-2 w-full resize-none rounded-lg border border-slate-800 bg-[#06090e] px-2.5 py-2 text-[11px] leading-relaxed text-slate-200 outline-none placeholder:text-slate-600 focus:border-rose-500/50"
+				></textarea>
+				<div class="mt-2 flex items-center justify-end gap-2">
+					<button
+						type="button"
+						onclick={() => {
+							closePromptOpen = false;
+							closeNote = '';
+						}}
+						class="cursor-pointer rounded-lg border border-slate-700 px-2.5 py-1.5 text-[10px] font-semibold text-slate-300 transition hover:text-white"
+					>
+						Cancel
+					</button>
+					<button
+						type="button"
+						onclick={confirmClosePosition}
+						class="cursor-pointer rounded-lg bg-rose-500 px-3 py-1.5 text-[10px] font-extrabold text-white transition hover:bg-rose-400"
+					>
+						Confirm close
+					</button>
+				</div>
+			</div>
+		{/if}
 
 		<!-- Optional Trade Note -->
 		<div class="rounded-lg border border-slate-800 bg-[#06090e] px-3 py-2 transition focus-within:border-purple-500/60">
