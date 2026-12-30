@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { RotateCcw, X, ArrowUpRight } from '@lucide/svelte';
+	import { X, ArrowUpRight } from '@lucide/svelte';
 	import { store } from '#lib/store.svelte.ts';
 	import {
 		formatPercent,
@@ -11,7 +11,6 @@
 	} from '#lib/market.ts';
 
 	let activeTab = $state<'positions' | 'balances' | 'orders' | 'history'>('positions');
-	let confirmReset = $state(false);
 
 	let duplicateSymbols = $derived(
 		new Set(
@@ -20,16 +19,6 @@
 				.filter((symbol, index, list) => list.indexOf(symbol) !== index)
 		)
 	);
-
-	function handleReset() {
-		if (!confirmReset) {
-			confirmReset = true;
-			setTimeout(() => (confirmReset = false), 3000);
-			return;
-		}
-		confirmReset = false;
-		store.resetPortfolio();
-	}
 </script>
 
 <section class="flex h-full min-h-[210px] flex-col border-t border-slate-800/80 bg-[#0a0f16]">
@@ -71,15 +60,12 @@
 			</button>
 		</div>
 
-		<button
-			onclick={handleReset}
-			class="flex shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition {confirmReset
-				? 'border-rose-500/50 bg-rose-500/15 text-rose-300'
-				: 'border-slate-800 bg-[#0d131c] text-slate-400 hover:border-slate-700 hover:text-white'}"
+		<a
+			href="/dashboard"
+			class="flex shrink-0 cursor-pointer items-center gap-1 rounded-md border border-slate-800 bg-[#0d131c] px-2 py-1 text-[10px] font-semibold text-slate-400 transition hover:border-slate-700 hover:text-white"
 		>
-			<RotateCcw class="h-3 w-3" />
-			<span>{confirmReset ? 'Click again to reset' : 'Reset account'}</span>
-		</button>
+			<span>Portfolio dashboard</span>
+		</a>
 	</div>
 
 	<!-- Content -->

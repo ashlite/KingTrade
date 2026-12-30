@@ -579,6 +579,27 @@ class AgentStore {
 		this.save();
 	}
 
+	/**
+	 * Account reset from the dashboard: stops the team, restores the initial playbook and
+	 * clears the team's activity while keeping AI settings, models, schedules and whale lists.
+	 */
+	resetForAccountReset(): void {
+		this.autoTraderEnabled = false;
+		this.playbooks = [structuredClone(INITIAL_PLAYBOOK)];
+		this.activePlaybookVersion = 1;
+		this.weeklyReviews = [];
+		this.debateRuns = [];
+		this.opportunities = [];
+		this.whaleSignals = [];
+		this.lastWeeklyReviewAt = null;
+		this.nextWeeklyReviewAt = null;
+		this.lastDiscoveryAt = null;
+		this.lastDiscoverySummary = null;
+		this.nextDiscoveryAt = null;
+		this.discoveryPausedUntil = null;
+		this.save();
+	}
+
 	addWhale(address: string, label: string) {
 		const clean = address.trim();
 		if (clean.length < 32) {

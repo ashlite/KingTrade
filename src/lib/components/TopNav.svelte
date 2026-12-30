@@ -7,6 +7,7 @@
 		ShieldCheck,
 		Bot,
 		LineChart,
+		LayoutDashboard,
 		History,
 		Users,
 		LogOut,
@@ -120,6 +121,15 @@
 
 		<!-- Primary Navigation -->
 		<nav class="ml-1 flex items-center gap-1 rounded-lg border border-slate-800/80 bg-[#06090e] p-0.5">
+			<a
+				href="/dashboard"
+				class="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold transition {page.url.pathname.startsWith('/dashboard')
+					? 'bg-emerald-500/15 text-emerald-200 ring-1 ring-emerald-500/35'
+					: 'text-slate-400 hover:text-slate-200'}"
+			>
+				<LayoutDashboard class="h-3.5 w-3.5" />
+				<span class="hidden sm:inline">Dashboard</span>
+			</a>
 			<a
 				href="/"
 				class="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold transition {page.url.pathname === '/'

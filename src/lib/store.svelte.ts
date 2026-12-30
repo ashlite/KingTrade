@@ -25,6 +25,7 @@ import {
 	derivedTrades,
 	executeMarketOrder as engineExecuteMarketOrder,
 	findOpenPositionByMint,
+	getClosedPositions,
 	placeLimitOrder as enginePlaceLimitOrder,
 	ratePosition as engineRatePosition,
 	recordEquityPoint,
@@ -168,7 +169,12 @@ class TradingStore {
 		return rows.sort((a, b) => b.valueUsdc - a.valueUsdc);
 	});
 
+	closedPositions = $derived(getClosedPositions({ positions: this.positionRecords }));
 	trades = $derived<DerivedTrade[]>(derivedTrades({ positions: this.positionRecords }));
+
+	positionById(positionId: string): Position | undefined {
+		return this.positionRecords.find((position) => position.id === positionId);
+	}
 
 	init() {
 		if (typeof window === 'undefined') return;
@@ -723,6 +729,7 @@ class TradingStore {
 		if (!result.ok) return this.failFromEngine(result);
 		this.applyTradingState(result.state);
 		this.saveToStorage();
+		this.addToast('success', 'Rating saved', `${stars} star${stars === 1 ? '' : 's'} recorded.`);
 		return { ok: true, positionId };
 	}
 

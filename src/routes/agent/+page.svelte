@@ -37,6 +37,7 @@
 
 	type TabKey = 'opportunities' | 'wallet' | 'debate' | 'weekly' | 'settings';
 	let activeTab = $state<TabKey>('opportunities');
+	let highlightRunId = $state<string | null>(null);
 
 	let walletInput = $state(SAMPLE_WALLETS[0].address);
 	let newWhaleAddr = $state('');
@@ -100,6 +101,18 @@
 		store.init();
 		agentStore.init();
 		debateSymbol = store.selectedToken.symbol;
+
+		// Deep link from a position's decision card: /agent?tab=debate&run=<decisionId>
+		const params = new URLSearchParams(window.location.search);
+		const runParam = params.get('run');
+		const tabParam = params.get('tab');
+		if (runParam || tabParam === 'debate') activeTab = 'debate';
+		if (runParam) {
+			highlightRunId = runParam;
+			setTimeout(() => {
+				document.getElementById(`run-${runParam}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+			}, 300);
+		}
 	});
 </script>
 
@@ -949,7 +962,12 @@
 						</h3>
 						<div class="max-h-72 space-y-1.5 overflow-y-auto">
 							{#each agentStore.debateRuns as run (run.runId)}
-								<div class="flex items-center justify-between rounded-lg border border-slate-800/60 bg-[#080d14] px-2.5 py-2 text-[11px]">
+								<div
+									id="run-{run.runId}"
+									class="flex items-center justify-between rounded-lg border px-2.5 py-2 text-[11px] {run.runId === highlightRunId
+										? 'border-purple-500/60 bg-purple-500/10'
+										: 'border-slate-800/60 bg-[#080d14]'}"
+								>
 									<div>
 										<span class="font-bold text-white">{run.symbol}</span>
 										<span class="ml-1.5 font-mono text-[10px] {run.decision.action === 'BUY' ? 'text-emerald-400' : run.decision.action === 'HOLD' ? 'text-amber-400' : 'text-rose-400'}">
